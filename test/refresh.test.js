@@ -87,8 +87,9 @@ const BOOTSTRAP = {
       deadline_time: new Date(NOW + 5 * 24 * HOUR).toISOString(),
     },
   ],
-  teams: [],
-  elements: [],
+  season: '2026/27',
+  teams: [{ id: 1 }],
+  elements: [{ id: 1 }],
 };
 
 const originalFetch = globalThis.fetch;
@@ -103,6 +104,8 @@ function stubEnv() {
       return { ok: true, status: 200, json: async () => BOOTSTRAP };
     }
     if (path.includes('/fixtures/')) return { ok: true, status: 200, json: async () => [] };
+    if (path.includes('/transfers/')) return { ok: true, status: 200, json: async () => [] };
+    if (path.includes('/history/')) return { ok: true, status: 200, json: async () => ({ current: [], chips: [] }) };
     if (path.includes('/picks/')) return { ok: false, status: 404, json: async () => ({}) };
     // Nyhetsfeeden: én sak, nok til at oppsummeringen har noe å jobbe med.
     return {

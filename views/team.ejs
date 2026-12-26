@@ -1,122 +1,97 @@
-<section class="page-head">
-  <h1><%= entry.name %></h1>
-  <p class="dim"><%= entry.player_first_name %> <%= entry.player_last_name %><% if (gw) { %> · Runde <%= gw %><% } %><% if (squadView?.activeChip) { %> · Chip: <%= squadView.activeChip %><% } %></p>
-</section>
-
-<div class="stat-strip">
-  <div class="stat"><span class="stat-val"><%= squadView ? squadView.entryHistory.points : '–' %></span><span class="stat-lbl">GW-poeng</span></div>
-  <div class="stat"><span class="stat-val"><%= squadView ? formatNumber(entry.summary_overall_points) : '–' %></span><span class="stat-lbl">Totalt</span></div>
-  <div class="stat">
-    <span class="stat-val"><%= squadView ? formatNumber(entry.summary_overall_rank) : '–' %></span>
-    <span class="stat-lbl">Totalrangering</span>
-    <%# «Topp X %» (v1.14.0): FPLs overall_rank_percentage fra history.current. %>
-    <% if (typeof rankTable !== 'undefined' && rankTable?.overall.percentage) { %>
-      <span class="dim stat-sub">topp <%= rankTable.overall.percentage %> % av <%= formatNumber(rankTable.overall.totalPlayers) %></span>
-    <% } %>
-  </div>
-  <div class="stat"><span class="stat-val"><%= squadView ? formatPrice(squadView.entryHistory.value - squadView.entryHistory.bank) : '–' %></span><span class="stat-lbl">Lagverdi (£m)</span></div>
-  <div class="stat"><span class="stat-val"><%= squadView ? formatPrice(squadView.entryHistory.bank) : '–' %></span><span class="stat-lbl">Bank (£m)</span></div>
-</div>
-
+<% const basis = squadView?.basis; %>
+<header class="page-head">
+  <h1>Mitt lag</h1>
+  <p class="dim"><strong><%= entry.name ?? 'Ukjent lagnavn' %></strong> / <%= entry.player_first_name %> <%= entry.player_last_name %><% if (gw) { %> · Runde <%= gw %><% } %></p>
+</header>
+<%- include('partials/round-expiry', { path: '/lag', sourceRound: basis?.sourceGw }) %>
 <% if (!squadView) { %>
   <section class="card">
-    <p class="empty">
-      Fant ingen lagoppstilling ennå. FPL gir ikke ut troppen din før den
-      første deadlinen i sesongen har passert — se nedtellingen på
-      <a href="/">dashbordet</a>. Da fylles denne siden av seg selv.
-    </p>
+    <p class="empty">Fant ingen lagoppstilling ennå. Vi venter på at FPL skal publisere laget.</p>
+    <a href="/">Til oversikten</a>
   </section>
 <% } else { %>
-  <section class="card card-wide">
-    <h2><span class="h2-title">Oppstilling</span><span class="h2-meta"><span class="dim"><%= squadView.formation %></span><% if (squadView.activeChip) { %><span class="status">Chip: <%= squadView.activeChip %></span><% } %></span></h2>
-    <div class="pitch">
-      <% for (const line of [1, 2, 3, 4]) { %>
-        <div class="pitch-row">
-          <% for (const s of squadView.byLine[line]) { %>
-            <div class="chip<%= s.pick.is_captain ? ' chip-captain' : '' %>">
-              <%- include('partials/club-shirt', { team: teamsById.get(s.player.team), keeper: s.player.element_type === 1 }) %>
-              <span class="chip-name"><%= s.player.web_name %><% if (s.pick.is_captain) { %> <b class="cap">C</b><% } else if (s.pick.is_vice_captain) { %> <b class="cap vice">V</b><% } %></span>
-              <span class="chip-meta"><%= teamsById.get(s.player.team)?.short_name %> · <%= formatPrice(s.player.now_cost) %></span>
-            </div>
-          <% } %>
-        </div>
+  <section class="squad" id="oppstilling">
+    <div class="squad-summary">
+      <h2<% if (basis?.inherited) { %> data-expired-text="Anslått tropp for runde <%= gw %> før fristen"<% } %>><%= basis?.inherited ? 'Tropp før frist' : 'Oppstilling i runde ' + gw %></h2>
+      <% if (locals.roundContext?.deadline && roundContext.nextGw) { %>
+        <time datetime="<%= roundContext.deadline %>">Frist for runde <%= roundContext.nextGw %> · <%= formatDateTime(roundContext.deadline) %></time>
       <% } %>
+      <% if (basis?.warning) { %><p class="source-warning"><%= basis.warning %>.</p><% } %>
+      <% if (basis?.inherited) { %><p>Beregnet fra runde <%= basis.sourceGw %> og bekreftede bytter. Startellever, benk og kapteinsvalg er arvet.</p><% } %>
+      <% if (locals.roundContext?.nextGw) { %>
+        <% if (squadView.alerts?.length) { %>
+          <div class="squad-alerts" data-expiring>
+            <strong>Følg med før runde <%= fromGw %></strong>
+            <% for (const alert of squadView.alerts) { %>
+              <a href="#spiller-<%= alert.player.id %>"><%= alert.player.web_name %> <span><%= alert.issues.join(', ') %></span></a>
+            <% } %>
+          </div>
+        <% } %>
+        <% if (!locals.nextMatches) { %><p class="source-warning">Kampprogrammet er ufullstendig.</p><% } %>
+      <% } %>
+      <%- include('partials/sources', { families: ['picks','transfers','fixtures'] }) %>
+      <div class="actions" data-expiring>
+        <% if (locals.roundContext?.nextGw) { %><a class="action" href="/brief#lagsjekk">Se lagsjekk</a><% } %>
+        <% if (recommendations) { %><a href="#anbefalinger">Vurder valg</a><% } %>
+        <a href="#chip-planlegger">Chipstatus</a>
+      </div>
     </div>
-    <div class="bench">
-      <span class="bench-label">Benk</span>
-      <% for (const s of squadView.bench) { %>
-        <div class="chip chip-bench">
-          <%- include('partials/club-shirt', { team: teamsById.get(s.player.team), keeper: s.player.element_type === 1 }) %>
-          <span class="chip-name"><%= s.player.web_name %></span>
-          <span class="chip-meta"><%= POSITIONS_SHORT[s.player.element_type] %> · <%= formatPrice(s.player.now_cost) %></span>
-        </div>
-      <% } %>
+    <div class="lineup">
+      <div class="lineup-tools">
+        <span class="h2-meta"><span class="dim"><%= squadView.formation %></span><span class="dim">Pris i £ mill.</span><% if (squadView.activeChip) { %><span class="status"><%= CHIP_LABELS[squadView.activeChip] ?? squadView.activeChip %></span><% } %></span>
+        <label class="list-switch"><input type="checkbox" id="lineup-list"> Vis som liste</label>
+      </div>
+      <div class="pitch">
+        <% for (const line of [1, 2, 3, 4]) { %>
+          <div class="pitch-row">
+            <% for (const slot of squadView.byLine[line]) { %>
+              <%- include('partials/squad-player', { slot, reserve: null }) %>
+            <% } %>
+          </div>
+        <% } %>
+      </div>
+      <h3 class="bench-title">Benk i rekkefølge</h3>
+      <div class="bench">
+        <% for (const [index, slot] of squadView.bench.entries()) { %>
+          <%- include('partials/squad-player', { slot, reserve: index + 1 }) %>
+        <% } %>
+      </div>
     </div>
   </section>
 <% } %>
-
-<% if (graph) { %>
-  <section class="card card-wide">
-    <h2>Totalrangering per runde</h2>
-    <div class="graph-wrap">
-    <div class="graph-y" aria-hidden="true"><span><%= formatNumber(graph.min) %></span><% if (graph.max !== graph.min) { %><span><%= formatNumber(graph.max) %></span><% } %></div>
-    <div class="graph-main">
-    <svg class="rank-graph" viewBox="-8 -8 616 156" preserveAspectRatio="none" role="img" aria-label="Rankutvikling">
-      <defs>
-        <linearGradient id="rank-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="var(--accent)" stop-opacity="0.22" />
-          <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
-        </linearGradient>
-      </defs>
-      <% for (const y of [0, 70, 140]) { %>
-        <line x1="0" y1="<%= y %>" x2="600" y2="<%= y %>" stroke="var(--border)" stroke-width="1" vector-effect="non-scaling-stroke" />
-      <% } %>
-      <% if (graph.area) { %><polygon points="<%= graph.area %>" fill="url(#rank-fill)" /><% } %>
-      <polyline points="<%= graph.points %>" fill="none" stroke="var(--accent)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
-      <%# Ett punkt: span=0 gir alltid x=0,y=70 (height/2) i rankGraph. %>
-      <% if (graph.single) { %><circle cx="0" cy="70" r="5" fill="var(--accent)" /><% } %>
-    </svg>
-    <div class="graph-x" aria-hidden="true"><% if (graph.single) { %><span>Runde <%= graph.gwFirst %></span><% } else { %><span>Runde <%= graph.gwFirst %></span><span>Runde <%= graph.gwLast %></span><% } %></div>
-    </div>
-    </div>
-    <p class="hint">Best: <%= formatNumber(graph.min) %> · Nå: <%= formatNumber(graph.last) %> (lavere er bedre — toppen av grafen er best)</p>
-    <%# Rundetabellen (v1.14.0): dine poeng mot snittet, med FPLs percentile_rank. %>
-    <% if (typeof rankTable !== 'undefined' && rankTable) { %>
-      <div class="table-scroll">
-        <table class="data data--fit">
-          <caption class="sr-only">Poeng og rangering per runde</caption>
-          <thead>
-            <tr>
-              <th scope="col">Runde</th>
-              <th scope="col" class="num">Poeng</th>
-              <th scope="col" class="num">Snitt</th>
-              <th scope="col" class="num">Høyeste</th>
-              <th scope="col" class="num">Rank</th>
-              <th scope="col" class="num">Topp %</th>
-            </tr>
-          </thead>
-          <tbody>
-            <% for (const r of rankTable.rows) { %>
-              <tr>
-                <td><%= r.gw %></td>
-                <td class="num <%= r.average != null && r.points >= r.average ? 'accent' : '' %>"><strong><%= r.points == null ? '–' : r.points %></strong></td>
-                <td class="num"><%= r.average == null ? '–' : r.average %></td>
-                <td class="num"><%= r.highest == null ? '–' : formatNumber(r.highest) %></td>
-                <td class="num"><%= r.overallRank == null ? '–' : formatNumber(r.overallRank) %></td>
-                <td class="num"><%= r.percentile == null ? '–' : r.percentile + ' %' %></td>
-              </tr>
-            <% } %>
-          </tbody>
-        </table>
-      </div>
+<div class="stat-strip">
+  <div class="stat"><span class="stat-val"><%= squadView ? display.number(squadView.entryHistory.points) : '–' %></span><span class="stat-lbl">Poeng<%= basis?.sourceGw ? " i runde " + basis.sourceGw : "" %></span></div>
+  <div class="stat"><span class="stat-val"><%= squadView ? display.number(entry.summary_overall_points) : '–' %></span><span class="stat-lbl">Totalt</span></div>
+  <div class="stat">
+    <span class="stat-val"><%= squadView ? display.number(entry.summary_overall_rank) : '–' %></span>
+    <span class="stat-lbl">Totalrangering</span>
+    <%# «Topp X %» (v1.14.0): FPLs overall_rank_percentage fra history.current. %>
+    <% if (typeof rankTable !== 'undefined' && rankTable?.overall.percentage != null) { %>
+      <span class="dim stat-sub">topp <%= display.number(rankTable.overall.percentage) %> % av <%= display.number(rankTable.overall.totalPlayers) %></span>
     <% } %>
-  </section>
+  </div>
+  <div class="stat"><span class="stat-val"><%= squadView ? display.price(squadView.entryHistory.value) : '–' %></span><span class="stat-lbl">FPL-verdi (£m)</span></div>
+  <div class="stat"><span class="stat-val"><%= squadView ? display.price(squadView.entryHistory.bank) : '–' %></span><span class="stat-lbl">Bank (£m)</span></div>
+</div>
+
+<% if (recommendations) { %>
+  <%- include('partials/recommendations', { advice: recommendations, round: fromGw }) %>
+  <% if (locals.aiEnabled) { %>
+    <section class="card card-wide card-ai" id="ai-advice-box" data-expiring>
+      <h2><span class="h2-title"><span class="ai-badge">AI</span> AI-rådgiver</span></h2>
+      <p class="dim">Ved klikk sender vi troppen og analysen til Claude for å prioritere rådene for runde <%= fromGw %>.</p>
+      <button type="button" id="ai-advice-btn" class="secondary">Spør AI om råd</button>
+      <div id="ai-advice-result" class="ai-result" role="status"></div>
+    </section>
+  <% } %>
+<% } else if (locals.roundContext?.nextGw && squadView) { %>
+  <p class="source-warning">Vi mangler grunnlag for råd om runde <%= fromGw %>. <a href="/brief">Se rundebriefen</a>.</p>
 <% } %>
 
 <% if (chipPlan) { %>
-  <section class="card card-wide" id="chip-planlegger">
+  <section class="card card-wide" id="chip-planlegger" data-expiring>
     <h2>Chip-planlegger</h2>
-    <p class="hint">Regelbasert fra kampprogrammet til klubbene i troppen din — FDR, dobbel- og blankrunder. Ingen AI. Gjelder fra runde <%= chipPlan.fromGw %>; FPL flytter kamper utover sesongen, så vinduene endrer seg.</p>
+    <p class="hint">Forslagene gjelder fra runde <%= chipPlan.fromGw %>. De bygger på troppens kampprogram og kan endre seg når kamper flyttes.</p>
     <% if (chipPlan.noSpecial) { %>
       <p class="dim">Ingen dobbel- eller blankrunder er kjent ennå — FPL flytter kamper utover sesongen.</p>
     <% } else { %>
@@ -129,6 +104,7 @@
       <% for (const h of chipPlan.halves) { %>
         <section class="chip-halvdel">
           <h3 class="sub-head">Halvdel <%= h.half %> <span class="dim">runde <%= h.from %>–<%= h.to %></span></h3>
+          <p class="hint"><%= h.to < chipPlan.fromGw ? 'Perioden er over.' : 'Siste mulige runde er ' + h.to + '.' %></p>
           <ul class="chip-liste">
             <% for (const name of CHIPS) { const c = h.chips[name]; %>
               <li class="chip-rad">
@@ -137,7 +113,7 @@
                   <span class="status">Brukt i runde <%= c.used.event %></span>
                 <% } else if (c.rec) { %>
                   <span class="status status-best">Runde <%= c.rec.gw %><% if (c.rec.until) { %>–<%= c.rec.until %><% } %></span>
-                  <span class="dim chip-grunn"><%= describeRec(name, c.rec) %></span>
+                  <span class="dim chip-grunn"><%= display.reason(describeRec(name, c.rec)) %></span>
                 <% } else { %>
                   <span class="status">Ingen anbefaling</span>
                   <span class="dim chip-grunn"><%= c.reason %></span>
@@ -149,56 +125,72 @@
       <% } %>
     </div>
   </section>
+<% } else if (squadView) { %>
+  <section class="home-section" id="chip-planlegger">
+    <h2>Chipstatus</h2>
+    <% for (const c of locals.chips ?? []) { %><p><%= CHIP_LABELS[c.name] ?? c.name %> brukt i runde <%= c.event %></p><% } %>
+    <p class="dim"><%= locals.roundContext?.ended ? 'Sesongen er over.' : 'Vi mangler grunnlag for å foreslå en runde.' %></p>
+  </section>
 <% } %>
-
-<% if (recommendations) { %>
-  <h2 class="sub-head">Anbefalinger for Runde <%= fromGw %></h2>
-  <div class="grid grid--start">
-    <section class="card">
-      <h2>Kapteinsvalg</h2>
-      <% if (recommendations.captains.length === 0) { %>
-        <p class="empty">Ingen aktuelle kapteiner — ingen i troppen er spilleklare.</p>
-      <% } else { %>
-        <% if (recommendations.captains[0].criterion === 'ep_next') { %>
-          <p class="hint">Ingen formdata ennå — rangert på FPLs forventede poeng.</p>
-        <% } %>
-        <ol class="rec-list">
-          <% for (const c of recommendations.captains) { %>
-            <li>
-              <strong><%= c.player.web_name %></strong> <%- include('partials/club-badge', { team: teamsById.get(c.player.team) }) %>
-              <ul class="reasons"><% for (const r of c.reasons) { %><li><%= r %></li><% } %></ul>
-            </li>
-          <% } %>
-        </ol>
+<% if (graph) { %>
+  <section class="card card-wide">
+    <h2>Totalrangering per runde</h2>
+    <div class="graph-wrap">
+    <div class="graph-y" aria-hidden="true"><span><%= display.number(graph.min) %></span><% if (graph.max !== graph.min) { %><span><%= display.number(graph.max) %></span><% } %></div>
+    <div class="graph-main">
+    <svg class="rank-graph" viewBox="-8 -8 616 156" preserveAspectRatio="none" role="img" aria-label="Totalrangering over tid">
+      <defs>
+        <linearGradient id="rank-fill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="var(--accent)" stop-opacity="0.22" />
+          <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <% for (const y of [0, 70, 140]) { %>
+        <line x1="0" y1="<%= y %>" x2="600" y2="<%= y %>" stroke="var(--border)" stroke-width="1" vector-effect="non-scaling-stroke" />
       <% } %>
-    </section>
-    <section class="card">
-      <h2>Vurder å selge</h2>
-      <% if (recommendations.transfers.length === 0) { %>
-        <p class="empty">Ingen åpenbare salgskandidater — troppen ser sunn ut.</p>
-      <% } else { %>
-        <% for (const t of recommendations.transfers) { %>
-          <div class="transfer-block">
-            <p class="transfer-out"><strong><%= t.out.player.web_name %></strong> <span class="dim">(<%= formatPrice(t.out.player.now_cost) %>)</span></p>
-            <ul class="reasons"><% for (const r of t.out.reasons) { %><li><%= r %></li><% } %></ul>
-            <% if (t.inn.length > 0) { %>
-              <p class="dim">Erstattere innenfor budsjett:</p>
-              <ul class="reasons">
-                <% for (const k of t.inn) { %>
-                  <li><strong><%= k.player.web_name %></strong> <%- include('partials/club-badge', { team: teamsById.get(k.player.team) }) %> · <%= formatPrice(k.player.now_cost) %> · form <%= k.player.form %></li>
-                <% } %>
-              </ul>
+      <% if (graph.area) { %><polygon points="<%= graph.area %>" fill="url(#rank-fill)" /><% } %>
+      <% for (const segment of graph.segments ?? [graph.points]) { %>
+        <% if (segment.includes(' ')) { %>
+          <polyline points="<%= segment %>" fill="none" stroke="var(--accent-text)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
+        <% } else { const [x,y] = segment.split(','); %>
+          <circle cx="<%= x %>" cy="<%= y %>" r="5" fill="var(--accent-text)" />
+        <% } %>
+      <% } %>
+    </svg>
+    <div class="graph-x" aria-hidden="true"><% if (graph.single) { %><span>Runde <%= graph.gwFirst %></span><% } else { %><span>Runde <%= graph.gwFirst %></span><span>Runde <%= graph.gwLast %></span><% } %></div>
+    </div>
+    </div>
+    <p class="hint">Best: <%= display.number(graph.min) %> · Siste måling: <%= display.number(graph.last) %> (lavere er bedre)</p>
+    <% if (graph.segments?.length > 1) { %><p class="source-warning">Brudd i grafen betyr at plasseringen mangler i en eller flere runder.</p><% } %>
+    <%# Rundetabellen (v1.14.0): dine poeng mot snittet, med FPLs percentile_rank. %>
+    <% if (typeof rankTable !== 'undefined' && rankTable) { %>
+      <div class="table-scroll">
+        <table class="data data--fit">
+          <caption class="sr-only">Poeng og rangering per runde</caption>
+          <thead>
+            <tr>
+              <th scope="col">Runde</th>
+              <th scope="col" class="num">Poeng</th>
+              <th scope="col" class="num">Snitt</th>
+              <th scope="col" class="num">Høyeste</th>
+              <th scope="col" class="num">Rangering</th>
+              <th scope="col" class="num">Topp %</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% for (const r of rankTable.rows) { %>
+              <tr>
+                <td><%= r.gw %></td>
+                <td class="num <%= r.average != null && r.points >= r.average ? 'accent' : '' %>"><strong><%= display.number(r.points) %></strong></td>
+                <td class="num"><%= display.number(r.average) %></td>
+                <td class="num"><%= r.highest == null ? '–' : display.number(r.highest) %></td>
+                <td class="num"><%= r.overallRank == null ? '–' : display.number(r.overallRank) %></td>
+                <td class="num"><%= r.percentile == null ? '–' : display.number(r.percentile) + ' %' %></td>
+              </tr>
             <% } %>
-          </div>
-        <% } %>
-      <% } %>
-    </section>
-  </div>
-
-  <section class="card card-wide card-ai" id="ai-advice-box">
-    <h2><span class="h2-title"><span class="ai-badge">AI</span> AI-rådgiver</span></h2>
-    <p class="dim">Sender troppen og analysen til Claude og får begrunnede råd. Svar caches i én time.</p>
-    <button type="button" id="ai-advice-btn" class="btn-accent">Spør AI om råd</button>
-    <div id="ai-advice-result" class="ai-result" hidden></div>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
   </section>
 <% } %>

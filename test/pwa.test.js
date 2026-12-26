@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { encodePng, paintIcon, PURPLE, GREEN, ICONS } from '../scripts/make-pwa-icons.mjs';
+import vm from 'node:vm';
+import { FONT_VERSION, IMG_VERSION, ICON_VERSION } from '../src/middleware.js';
+import { encodePng, paintIcon, BACKGROUND, MINT, ICONS } from '../scripts/make-pwa-icons.mjs';
 
 const publicDir = new URL('../public/', import.meta.url);
 const readPublic = (file) => fs.readFileSync(new URL(file, publicDir), 'utf8');
@@ -21,16 +23,69 @@ test('sw.js cacher aldri /api, /kalender.ics, /health eller seg selv', () => {
   assert.ok(/url\.origin !== (self\.)?location\.origin/.test(sw), 'kun same-origin');
 });
 
-test('sw.js er nett-først for navigasjon og cache-først kun for ?v=', () => {
-  const sw = swSource();
-  const nav = sw.slice(sw.indexOf("mode === 'navigate'"));
-  assert.ok(nav.length > 0, 'ingen navigasjonsgren');
-  assert.ok(nav.indexOf('fetch(') < nav.indexOf('caches.match'), 'navigasjon skal prøve nettet før cachen');
-  assert.ok(nav.includes("'/offline'"), 'navigasjon uten nett faller tilbake på /offline');
-  const versioned = sw.slice(sw.indexOf("searchParams.has('v')"));
-  assert.ok(versioned.length > 0, 'ingen ?v=-gren');
-  assert.ok(versioned.indexOf('caches.match') < versioned.indexOf('fetch('), '?v= skal leses fra cachen først');
-  assert.ok(/cache\.put\(/.test(versioned), '?v=-svar legges i cachen');
+test('sw.js prøver nett før /offline og lagrer bare kjente filer i riktig versjon', async () => {
+  const { createSwHandler } = await import('../src/routes/pwa.js');
+  const origin = 'https://app.test';
+  const events = {};
+  const trace = [];
+  let response;
+  let hit = null;
+  const cache = {
+    match: async () => { trace.push('cache'); return hit; },
+    put: async () => { trace.push('put'); },
+  };
+  const sandbox = {
+    URL,
+    self: { location: { origin }, addEventListener(name, fn) { events[name] = fn; } },
+    caches: {
+      open: async () => cache,
+      match: path => { trace.push(path); return Promise.resolve('frakoblet'); },
+    },
+    fetch: async () => {
+      trace.push('nett');
+      if (!response) throw Error('frakoblet');
+      return response;
+    },
+  };
+  createSwHandler({ assetVersion: 'abcd1234' })({}, {
+    set() {}, send(body) { vm.runInNewContext(body, sandbox); },
+  });
+  function dispatch(path, mode = 'cors') {
+    trace.length = 0;
+    let reply;
+    events.fetch({
+      request: { method: 'GET', url: origin + path, mode },
+      respondWith(value) { reply = value; }, waitUntil() {},
+    });
+    return reply;
+  }
+  assert.equal(await dispatch('/lag', 'navigate'), 'frakoblet');
+  assert.deepEqual(trace, ['nett', '/offline']);
+  response = new Response('OK', { headers: { 'Cache-Control': 'immutable' } });
+  assert.equal(await dispatch('/lag', 'navigate'), response);
+  assert.deepEqual(trace, ['nett']);
+  for (const path of ['/', '/lag', '/api/live.json', '/health', '/kalender.ics', '/sw.js', '/offline']) {
+    assert.equal(dispatch(path + '?v=abcd1234'), undefined);
+  }
+  for (const path of ['/app.js', '/style.css?v=ukjent', '/style.css?v=abcd1234&lag=42']) {
+    assert.equal(dispatch(path), undefined);
+  }
+  for (const path of ['/app.js?v=abcd1234', '/style.css?v=abcd1234', '/fonts/archivo-var.woff2?v=' + FONT_VERSION,
+    '/img/clubs/t3.png?v=' + IMG_VERSION, '/manifest.webmanifest?v=' + ICON_VERSION, '/img/icon.svg?v=' + ICON_VERSION]) {
+    await dispatch(path);
+    assert.deepEqual(trace, ['cache', 'nett', 'put'], path);
+  }
+  for (const headers of [{}, { 'Cache-Control': 'immutable', 'Content-Type': 'text/html' }]) {
+    response = new Response('OK', { headers });
+    await dispatch('/app.js?v=abcd1234');
+    assert.deepEqual(trace, ['cache', 'nett']);
+  }
+  hit = new Response();
+  assert.equal(await dispatch('/app.js?v=abcd1234'), hit);
+  assert.deepEqual(trace, ['cache']);
+  sandbox.caches.open = async () => { throw Error('Lagring sperret'); };
+  assert.equal(await dispatch('/app.js?v=abcd1234'), response);
+  assert.deepEqual(trace, ['nett']);
 });
 
 test('sw.js bytter cache-navn med asset-versjonen og rydder gamle', () => {
@@ -87,12 +142,50 @@ test('manifest.webmanifest har navn, short_name, start_url, display standalone o
   assert.equal(manifest.start_url, '/');
   assert.equal(manifest.scope, '/');
   assert.equal(manifest.display, 'standalone');
-  assert.equal(manifest.theme_color, '#37003C');
+  assert.equal(manifest.theme_color, '#091f20');
   assert.match(manifest.background_color, /^#[0-9a-fA-F]{6}$/);
   const css = readPublic('style.css');
   const bg = css.match(/:root\s*\{[^}]*--bg:\s*(#[0-9a-fA-F]{6})/)?.[1];
   assert.ok(bg, 'fant ikke --bg i :root');
   assert.equal(manifest.background_color.toLowerCase(), bg.toLowerCase(), 'background_color skal være mørkt --bg');
+});
+
+test('PNG og SVG følger samme palett som mørkt tema', () => {
+  const css = readPublic('style.css');
+  const colors = [...css.matchAll(/--(?:bg|accent):\s*(#[0-9a-f]{6});/g)].slice(0, 2).map(m => m[1]);
+  assert.deepEqual(colors, ['#091f20', '#a2edbf']);
+  const svg = readPublic('img/icon.svg');
+  assert.deepEqual([...svg.matchAll(/fill="(#[0-9a-f]+)"/gi)].map(m => m[1].toLowerCase()), colors);
+  const [bg, accent] = colors.map(c => Buffer.from(c.slice(1), 'hex'));
+  for (const { file, size } of ICONS) {
+    const png = fs.readFileSync(new URL('img/' + file, publicDir));
+    const raw = zlib.inflateSync(chunksOf(png).find(c => c.type === 'IDAT').data);
+    const middle = (row) => raw.subarray((1 + size * 4) * row + 1 + size * 2).subarray(0, 3);
+    assert.deepEqual(middle(1), bg, file);
+    assert.deepEqual(middle(size / 2), accent, file);
+  }
+});
+
+test('temascriptet samordner nettleserfargen før app.js og tåler sperret lagring', () => {
+  const layout = fs.readFileSync(new URL('../views/layout.ejs', import.meta.url), 'utf8');
+  const script = layout.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1];
+  const css = readPublic('style.css');
+  const backgrounds = [...css.matchAll(/--bg:\s*(#[0-9a-f]{6});/g)].map(m => m[1]);
+  for (const [stored, light, expected] of [['dark', true, 'dark'], ['light', false, 'light'],
+    [null, true, 'light'], ['sperret', false, 'dark'], ['sperret', true, 'light']]) {
+    const meta = { content: layout.match(/<meta name="theme-color" content="([^"]+)"/)[1] };
+    const attrs = {};
+    vm.runInNewContext(script, {
+      document: {
+        documentElement: { setAttribute(name, value) { attrs[name] = value; } },
+        querySelector: () => meta,
+      },
+      localStorage: { getItem() { if (stored === 'sperret') throw Error('sperret'); return stored; } },
+      window: { matchMedia: () => ({ matches: light }) },
+    });
+    assert.equal(attrs['data-theme'], expected);
+    assert.equal(meta.content, backgrounds[expected === 'dark' ? 0 : 1]);
+  }
 });
 
 test('manifest-ikonene finnes i public/img og har 192, 512 og maskable', () => {
@@ -101,6 +194,7 @@ test('manifest-ikonene finnes i public/img og har 192, 512 og maskable', () => {
   assert.ok(Array.isArray(icons) && icons.length >= 4, 'minst fire ikoner');
   for (const icon of icons) {
     assert.match(icon.src, /^\/img\/[a-z0-9-]+\.(png|svg)\?v=\d+$/, `${icon.src}: uversjonert eller feil sti`);
+    assert.ok(icon.src.endsWith('?v=' + ICON_VERSION));
     const file = icon.src.replace(/^\//, '').split('?')[0];
     assert.ok(fs.existsSync(new URL(file, publicDir)), `${file} mangler på disk`);
   }
@@ -163,15 +257,15 @@ test('paintIcon fyller senterpikselen grønn og hjørnet gjennomsiktig', () => {
 
   const icon = paintIcon({ size });
   assert.equal(icon.length, size * size * 4);
-  assert.deepEqual(px(icon, 32, 32), [...GREEN, 255], 'senter er FPL-grønn og dekkende');
+  assert.deepEqual(px(icon, 32, 32), [...MINT, 255], 'senter er mintgrønn og dekkende');
   assert.equal(px(icon, 0, 0)[3], 0, 'hjørnet er gjennomsiktig (avrundet)');
-  assert.deepEqual(px(icon, 32, 3), [...PURPLE, 255], 'bakgrunnen er FPL-lilla');
+  assert.deepEqual(px(icon, 32, 3), [...BACKGROUND, 255], 'bakgrunnen er mørk');
 
   const opaque = paintIcon({ size, opaque: true });
-  assert.deepEqual(px(opaque, 0, 0), [...PURPLE, 255], 'opaque: hjørnet er lilla og dekkende');
-  assert.deepEqual(px(opaque, 32, 32), [...GREEN, 255]);
+  assert.deepEqual(px(opaque, 0, 0), [...BACKGROUND, 255], 'opaque: hjørnet er mørkt og dekkende');
+  assert.deepEqual(px(opaque, 32, 32), [...MINT, 255]);
 
   // Sirkelkanten ligger ved y = 32 − 19,2 = 12,8: rad 12 dekkes delvis av grønt.
   const edge = px(icon, 32, Math.floor(size / 2 - size * 0.3));
-  assert.ok(edge[3] === 255 && edge[1] > 0 && edge[1] < 255, `sirkelkanten er antialiaset (supersampling): ${edge}`);
+  assert.ok(edge[3] === 255 && edge[1] > BACKGROUND[1] && edge[1] < MINT[1], `sirkelkanten er antialiaset (supersampling): ${edge}`);
 });

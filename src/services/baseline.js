@@ -1,3 +1,4 @@
+import { checked, RULES, seasonOf, completePicks } from './season.js';
 // «Laget uten bytter»: hva GW1-troppen ville scoret hele sesongen, urørt.
 // Deterministiske regler (dokumentert også i UI-et):
 //  - Startellever = GW1-oppstillingen; startere uten minutter byttes mot
@@ -57,7 +58,7 @@ export function simulateNoTransferSeason({ gw1Picks, liveByGw, elementsById, cap
       }
       c[outType] -= 1;
       c[inType] += 1;
-      return c[1] === 1 && c[2] >= 3 && c[3] >= 2 && c[4] >= 1;
+      return RULES.minimum.every((n,i) => c[i+1] >= n);
     };
 
     for (let i = 0; i < xi.length; i++) {
@@ -107,13 +108,14 @@ export function simulateNoTransferSeason({ gw1Picks, liveByGw, elementsById, cap
  * runder bruker 6 t-TTL-variantene.
  */
 export async function assembleBaseline({ teamId = config.fplTeamId, bootstrap, history, analysis } = {}) {
-  if (!analysis || analysis.totals.count === 0) return null;
+  if (!analysis || analysis.totals.count === 0 || seasonOf(bootstrap) !== RULES.season) return null;
   const maxGw = analysis.maxGw;
   if (!Number.isInteger(maxGw) || maxGw < 1) return null;
 
   let gw1Picks;
   try {
     gw1Picks = await getPicksHistoric(teamId, 1);
+    if (!completePicks(gw1Picks)) return null;
   } catch {
     return null;
   }
@@ -122,15 +124,21 @@ export async function assembleBaseline({ teamId = config.fplTeamId, bootstrap, h
   const gws = [];
   for (let gw = 1; gw <= maxGw; gw++) gws.push(gw);
   const [liveResults, picksResults] = await Promise.all([
-    Promise.all(gws.map((gw) => (eventsById.get(gw)?.finished ? getLiveHistoric(gw) : getLive(gw)))),
+    Promise.all(gws.map((gw) => (checked(eventsById.get(gw)) ? getLiveHistoric(gw) : getLive(gw)))),
     Promise.all(
       gws.map((gw) =>
-        (eventsById.get(gw)?.finished ? getPicksHistoric(teamId, gw) : getPicks(teamId, gw))
+        (checked(eventsById.get(gw)) ? getPicksHistoric(teamId, gw) : getPicks(teamId, gw))
           .catch(() => null),
       ),
     ),
   ]);
   const liveByGw = new Map(gws.map((gw, i) => [gw, liveResults[i]]));
+  if (picksResults.some(p => !completePicks(p) || !p.picks.some(s => s.is_captain))) return null;
+  for (const live of liveResults) {
+    const known = new Set(live?.elements.filter(e => Number.isFinite(e.stats?.minutes) &&
+      Number.isFinite(e.stats?.total_points)).map(e => e.id));
+    if (gw1Picks.picks.some(p => !known.has(p.element))) return null;
+  }
   const captainByGw = new Map(
     gws.map((gw, i) => [gw, picksResults[i]?.picks?.find((p) => p.is_captain)?.element ?? null]),
   );
@@ -140,7 +148,8 @@ export async function assembleBaseline({ teamId = config.fplTeamId, bootstrap, h
   if (sim.perGw.length === 0) return null;
 
   const current = history?.current ?? [];
-  const actualTotal = current.length ? (current[current.length - 1].total_points ?? null) : null;
+  const final = current.filter(r => r.event === maxGw);
+  const actualTotal = final.length === 1 && checked(eventsById.get(maxGw)) ? final[0].total_points ?? null : null;
   return {
     simTotal: sim.total,
     actualTotal,

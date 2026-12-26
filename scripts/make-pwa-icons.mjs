@@ -1,8 +1,8 @@
 // PWA-ikoner (v1.12.0): lager public/img/icon-192.png, icon-512.png,
 // icon-512-maskable.png og apple-touch-icon.png uten avhengigheter — kun
 // node:zlib (deflate + crc32, Node ≥ 22.2). Geometrien er den samme som i
-// public/img/icon.svg: FPL-lilla flate med avrundede hjørner og en
-// FPL-grønn sirkel i midten. Kjøres én gang og PNG-ene committes
+// public/img/icon.svg: mørk flate med avrundede hjørner og en
+// mintgrønn sirkel i midten. Kjøres én gang og PNG-ene committes
 // (Dockerfilen kopierer kun public/). CLI: `npm run make-icons`.
 // Bump ICON_VERSION i src/middleware.js når ikonene endres.
 
@@ -11,8 +11,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-export const PURPLE = [0x37, 0x00, 0x3c];
-export const GREEN = [0x00, 0xff, 0x87];
+export const BACKGROUND = [0x09, 0x1f, 0x20];
+export const MINT = [0xa2, 0xed, 0xbf];
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -66,8 +66,8 @@ export function paintIcon({
   size,
   radiusRatio = 0.2,
   circleRatio = 0.3,
-  background = PURPLE,
-  foreground = GREEN,
+  background = BACKGROUND,
+  foreground = MINT,
   opaque = false,
   supersample = 4,
 }) {

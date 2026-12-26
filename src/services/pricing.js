@@ -1,25 +1,42 @@
+import { validGw, timestamp } from './season.js';
 // Prislogikk for «Overganger»: FPLs salgsprisregel, kjøpshistorikk per
 // spiller og prisrapporten for troppen. Rene funksjoner — ingen henting.
 // Alle priser er i tideler (55 = £5.5m), som i FPL-API-et.
-// Feltene element_in_cost/element_out_cost er uverifiserte før P3 — mangler
-// de, merkes spilleren `ukjent` og holdes utenfor summene. Aldri NaN.
+// Mangler kjøpsprisen, holdes spilleren utenfor delsummene.
+
+export const validPrice = n => Number.isSafeInteger(n) && n > 0;
 
 /** FPLs salgsregel: halve gevinsten (rundet ned) til deg, tap tas fullt. */
 export function sellingPrice(buyCost, nowCost) {
+  if (!validPrice(buyCost) || !validPrice(nowCost)) return null;
   const profit = nowCost - buyCost;
   return profit > 0 ? buyCost + Math.floor(profit / 2) : nowCost;
 }
 
 const isInt = (v) => Number.isInteger(v);
-const validEvent = (e) => isInt(e) && e >= 1 && e <= 38;
 
 const fhEvents = (chips) =>
   new Set((chips ?? []).filter((c) => c?.name === 'freehit').map((c) => c.event));
 
-function sortedTransfers(transfers) {
+export function sortedTransfers(transfers) {
   return (Array.isArray(transfers) ? transfers : [])
-    .filter((t) => validEvent(t?.event))
-    .sort((a, b) => a.event - b.event || String(a.time).localeCompare(String(b.time)));
+    .filter((t) => validGw(t?.event))
+    .sort((a, b) => a.event - b.event || timestamp(a.time) - timestamp(b.time) || String(a.time).localeCompare(String(b.time)));
+}
+
+// Et tomt svar er bare troverdig når det samsvarer med det som er bokført.
+// Ubegrensede bytter kan ha null registrerte ordinære bytter.
+export function transferGaps(transfers, history) {
+  const counts = new Map();
+  for (const t of transfers ?? []) counts.set(t.event, (counts.get(t.event) ?? 0) + 1);
+  const unlimited = new Set((history?.chips ?? [])
+    .filter(c => c.name === 'wildcard' || c.name === 'freehit').map(c => c.event));
+  return new Set((history?.current ?? []).filter(row => {
+    const count = counts.get(row.event) ?? 0;
+    if (!count && row.event_transfers_cost > 0) return true;
+    if (row.event <= 1 || !Number.isInteger(row.event_transfers)) return false;
+    return count !== row.event_transfers && !(unlimited.has(row.event) && row.event_transfers === 0);
+  }).map(row => row.event));
 }
 
 /**
@@ -34,7 +51,7 @@ export function buildPurchases({ transfers, chips, gw1Picks, elements }) {
 
   for (const p of gw1Picks?.picks ?? []) {
     const e = elementsById.get(p?.element);
-    if (!e || !isInt(e.now_cost) || !isInt(e.cost_change_start)) continue;
+    if (!e || !validPrice(e.now_cost) || !isInt(e.cost_change_start) || e.now_cost <= e.cost_change_start) continue;
     purchases.set(p.element, {
       buyCost: e.now_cost - e.cost_change_start,
       event: 1,
@@ -45,9 +62,10 @@ export function buildPurchases({ transfers, chips, gw1Picks, elements }) {
   const fh = fhEvents(chips);
   for (const t of sortedTransfers(transfers)) {
     if (!isInt(t.element_in) || t.element_in <= 0 || fh.has(t.event)) continue;
+    purchases.delete(t.element_out);
     purchases.set(
       t.element_in,
-      isInt(t.element_in_cost)
+      validPrice(t.element_in_cost)
         ? { buyCost: t.element_in_cost, event: t.event, source: 'transfer' }
         : { buyCost: null, event: t.event, source: 'transfer', ukjent: true },
     );
@@ -80,7 +98,7 @@ export function buildPriceReport({ picks, purchases, elements, teamsById, transf
   for (const id of squad) {
     const e = elementsById.get(id);
     const purchase = purchases?.get(id);
-    if (!e || !isInt(e.now_cost) || !purchase || purchase.ukjent) {
+    if (!e || !isInt(e.now_cost) || e.now_cost <= 0 || !purchase || purchase.ukjent || !(purchase.buyCost > 0)) {
       holdings.push({
         ...ref(id),
         buyCost: null,
@@ -112,7 +130,7 @@ export function buildPriceReport({ picks, purchases, elements, teamsById, transf
   const lastSale = new Map();
   for (const t of sortedTransfers(transfers)) {
     if (!isInt(t.element_out) || t.element_out <= 0 || fh.has(t.event)) continue;
-    lastSale.set(t.element_out, isInt(t.element_out_cost) ? t.element_out_cost : null);
+    lastSale.set(t.element_out, validPrice(t.element_out_cost) ? t.element_out_cost : null);
   }
   const missed = [];
   for (const [id, soldFor] of lastSale) {
@@ -125,6 +143,7 @@ export function buildPriceReport({ picks, purchases, elements, teamsById, transf
 
   return {
     holdings,
+    knownCount: holdings.filter(h => !h.ukjent).length,
     totals,
     missed,
     bank: isInt(picks?.entry_history?.bank) ? picks.entry_history.bank : null,

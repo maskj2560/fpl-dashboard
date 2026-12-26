@@ -140,11 +140,11 @@ test('kun api.js når element-summary — aldri /spillere-sidevisningen', () => 
 });
 
 // v1.12.2: en ferdig runde ligger på live:N:hist — dataAlder i /api/live.json
-// må måles med finished-flagget, ellers blir den null mellom rundene.
+// må måles med kontrollstatus, ellers blir den null mellom rundene.
 test('api.js måler dataAlder for /api/live.json med finished-flagget', () => {
   assert.ok(
-    /staleInfo\(live\.gameweek,\s*\{\s*finished:\s*live\.finished\s*\}\)/.test(read('api.js')),
-    'api.js: /live.json må måle dataAlder med staleInfo(live.gameweek, { finished: live.finished })',
+    /staleInfo\(live\.gameweek,\s*\{\s*finished:\s*live\.checked\s*\}\)/.test(read('api.js')),
+    'api.js: /live.json må måle dataAlder med staleInfo(live.gameweek, { finished: live.checked })',
   );
 });
 

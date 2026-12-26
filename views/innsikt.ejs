@@ -1,62 +1,41 @@
-<section class="page-head">
+<%
+  const n = locals.display?.number ?? formatNumber;
+  const signed = locals.display?.signed ?? formatSigned;
+  const value = v => v == null ? 'Ikke målt' : n(v);
+  const captainRows = insights.captains?.rows ?? [];
+  const captainMiss = captainRows.filter(r => r.squadBest?.hit === false && r.captain?.points != null && r.squadBest?.points != null)
+    .sort((a, b) => (b.squadBest.points - b.captain.points) - (a.squadBest.points - a.captain.points))[0];
+  const coverage = insights.coverage;
+  const rowPeriod = rows => rows?.length
+    ? 'Runde ' + n(rows[0].gw) + (rows.length > 1 ? '–' + n(rows.at(-1).gw) : '') + ', ' + n(rows.length) + ' med måling'
+    : 'Ingen runder med måling';
+%>
+<section class="page-head round-head">
   <h1>Innsikt</h1>
-  <p class="dim">Fasiten på sesongen din: hva du lot bli sittende på benken,
-  hvor godt kapteinsvalgene traff, hvor mye flaks og uflaks som ligger i
-  poengene — og hvem som kom med i rundens drømmelag. Alt regnes på rå
-  spillerpoeng uten kapteinsdobling, og bare på ferdigspilte runder.</p>
+  <% if (coverage?.expected) { %>
+    <p class="dim"><%= n(coverage.observed) %> av <%= n(coverage.expected) %> ferdigspilte runder med komplett tropp og spillerpoeng.</p>
+    <% if (coverage.missing?.length) { %><p class="source-warning">Mangler komplett grunnlag for runde <%= coverage.missing.map(n).join(', ') %>.</p><% } %>
+    <% if (insights.unchecked?.length) { %><p class="source-warning">FPL behandler fortsatt runde <%= insights.unchecked.map(n).join(', ') %>.</p><% } %>
+  <% } %>
 </section>
 
-<%# v1.11.0: karrieren og merkedagene finnes før første runde — utenfor tomtilstanden. %>
-<% if (insights.career) { %>
-  <section class="card card-wide" id="karriere">
-    <h2>
-      <span class="h2-title">FPL-karrieren</span>
-      <% if (insights.career.best) { %><span class="dim">beste: <%= insights.career.best.season %> · rank <%= formatNumber(insights.career.best.rank) %></span><% } %>
-    </h2>
-    <% if (insights.career.seasons.length === 0) { %>
-      <p class="empty">Ingen tidligere sesonger registrert på laget.</p>
-    <% } else { %>
-      <div class="table-scroll">
-        <table class="data data--fit">
-          <caption class="sr-only">Tidligere sesonger</caption>
-          <thead><tr><th scope="col">Sesong</th><th scope="col" class="num">Poeng</th><th scope="col" class="num">Sluttrank</th></tr></thead>
-          <tbody>
-            <% for (const s of insights.career.seasons) { %>
-              <tr<%- s.best ? ' class="row-best"' : '' %>>
-                <td><%= s.season %><% if (s.best) { %> <span class="status status-best">Beste</span><% } %></td>
-                <td class="num"><%= formatNumber(s.points) %></td>
-                <td class="num"><%= s.rank == null ? '–' : formatNumber(s.rank) %></td>
-              </tr>
-            <% } %>
-          </tbody>
-        </table>
-      </div>
-    <% } %>
-    <% if (insights.career.current) { %>
-      <p class="hint">Denne sesongen så langt<% if (insights.career.current.label) { %> (<%= insights.career.current.label %>)<% } %>: <%= formatNumber(insights.career.current.points) %> p etter <%= insights.career.current.gws %> runder<% if (insights.career.current.rank != null) { %>, rank <%= formatNumber(insights.career.current.rank) %><% } %>.</p>
-    <% } %>
-  </section>
-<% } %>
-
-<% if (insights.badges) { %>
-  <section class="card card-wide" id="merkedager">
-    <h2>
-      <span class="h2-title">Merkedager</span>
-      <span class="dim"><%= insights.badges.filter((b) => b.earned).length %> av <%= insights.badges.length %></span>
-    </h2>
-    <ul class="merke-liste">
-      <% for (const b of insights.badges) { %>
-        <li class="merke<%= b.earned ? '' : ' merke--laast' %>"<%- b.earned ? '' : ' aria-disabled="true"' %>>
-          <span class="merke-tittel"><%= b.title %></span>
-          <span class="merke-tekst"><%= b.description %></span>
-          <% if (b.earned) { %>
-            <span class="merke-detalj"><%= b.detail ?? ('Runde ' + b.gw) %><% if (b.detail && !String(b.detail).startsWith('Runde') && b.gw != null) { %> · Runde <%= b.gw %><% } %></span>
-          <% } else { %>
-            <span class="merke-detalj">Ikke opptjent ennå</span>
-          <% } %>
-        </li>
-      <% } %>
-    </ul>
+<% if (insights.finishedCount > 0) { %>
+  <section class="round-score round-insight-lead" aria-labelledby="insight-lead-title">
+    <div class="round-score-main">
+      <h2 id="insight-lead-title">Kapteinsvalgene dine</h2>
+      <% if (captainMiss) { %>
+        <p>Største målte avvik kom i runde <%= n(captainMiss.gw) %>. <%= captainMiss.squadBest.name %> fikk <%= n(captainMiss.squadBest.points - captainMiss.captain.points) %> flere rå poeng enn kaptein <%= captainMiss.captain.name %>.</p>
+      <% } else if (captainRows.length) { %>
+        <p>Kapteinen delte eller hadde flest poeng i troppen i alle rundene med måling.</p>
+      <% } else { %><p>Kapteinsvalgene kan ikke vurderes med grunnlaget som er tilgjengelig.</p><% } %>
+      <% if (captainRows.length) { %><p class="hint"><%= rowPeriod(captainRows) %></p><% } %>
+    </div>
+    <nav class="round-links" aria-label="Analyser">
+      <% if (insights.captains) { %><a href="#kapteinsfasit">Kapteinsfasit per runde</a><% } %>
+      <% if (insights.bench) { %><a href="#benk">Benkepoeng</a><% } %>
+      <% if (insights.luck) { %><a href="#flaks">Mål og målgivende</a><% } %>
+      <% if (insights.dreamTeam) { %><a href="#rundens-xi">Rundens XI</a><% } %>
+    </nav>
   </section>
 <% } %>
 
@@ -65,33 +44,64 @@
     <p class="empty">
       Innsikt kommer når første runde er ferdigspilt. Da dukker
       benkesløsingen, kapteinsfasiten, flaksbarometeret og rundens XI opp
-      her — én rad per runde, for hele sesongen.
+      her.
     </p>
   </section>
 <% } else { %>
 
   <% if (insights.bench) { %>
-    <section class="card card-wide">
+    <%
+      const benchByRound = new Map(insights.bench.rows.map(row => [row.gw, row.benchPoints]));
+      const benchRounds = [...new Set([...benchByRound.keys(), ...(coverage?.missing ?? [])])].sort((a, b) => a - b);
+      const benchValues = [...benchByRound.values()].filter(Number.isFinite);
+      const benchMin = Math.min(0, ...benchValues);
+      const benchMax = Math.max(1, ...benchValues);
+    %>
+    <section class="home-section" id="benk">
       <h2>Benkesløsing</h2>
+      <p class="dim"><%= rowPeriod(insights.bench.rows) %></p>
       <details class="hint-details">
         <summary>Slik regnes det</summary>
         <p class="hint">«På benken» er FPLs eget benkepoengtall. «Unngåelig tap»
         er den delen du kunne hentet med et annet oppsett: differansen mellom
         den beste lovlige elleveren av de femten (1 keeper, minst 3 forsvarere,
         minst 1 spiss) og den du faktisk stilte. I en Bench Boost-runde teller
-        hele troppen, og da er ingenting sløst.</p>
+        hele troppen, og da er unngåelig tap null. Regnestykket følger FPLs oppdaterte spillerfaktorer, inkludert automatiske innbyttere. Ved manglende faktorer brukes plassene i oppstillingen. Runder uten grunnlag er utelatt.</p>
+      </details>
+      <details class="hint-details" id="benkegraf">
+        <summary>Vis graf over poeng på benken</summary>
+        <p class="hint">Felles skala fra <%= n(benchMin) %> til <%= n(benchMax) %> poeng.</p>
+        <div class="table-scroll">
+          <table class="data data--fit">
+            <caption class="sr-only">Poeng på benken per runde, graf</caption>
+            <thead><tr><th scope="col">Runde</th><th scope="col">På benken</th></tr></thead>
+            <tbody>
+              <% for (const gw of benchRounds) { const points = benchByRound.get(gw); %>
+                <tr>
+                  <th scope="row"><%= n(gw) %></th>
+                  <td>
+                    <% if (points != null) { %>
+                      <meter min="<%= benchMin %>" max="<%= benchMax %>" value="<%= points %>" aria-hidden="true"></meter>
+                    <% } %>
+                    <%= value(points) %>
+                  </td>
+                </tr>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
       </details>
       <div class="table-scroll">
         <table class="data data--fit"><caption class="sr-only">Benkesløsing per runde</caption>
           <thead>
-            <tr><th>Runde</th><th class="num">På benken</th><th class="num">Unngåelig tap</th><th>Chip</th></tr>
+            <tr><th scope="col">Runde</th><th scope="col" class="num">På benken</th><th scope="col" class="num">Unngåelig tap</th><th scope="col">Chip</th></tr>
           </thead>
           <tbody>
             <% for (const r of insights.bench.rows) { %>
               <tr>
-                <td>R<%= r.gw %></td>
-                <td class="num"><%= r.benchPoints %></td>
-                <td class="num <%= r.avoidable > 0 ? 'negative' : '' %>"><%= r.avoidable > 0 ? formatSigned(-r.avoidable) : '0' %></td>
+                <th scope="row"><%= n(r.gw) %></th>
+                <td class="num"><%= value(r.benchPoints) %></td>
+                <td class="num <%= r.avoidable > 0 ? 'negative' : '' %>"><%= r.avoidable == null ? 'Ikke målt' : signed(-r.avoidable) %></td>
                 <td><% if (r.chip) { %><span class="status"><%= r.chip %></span><% } else { %><span class="dim">–</span><% } %></td>
               </tr>
             <% } %>
@@ -103,7 +113,7 @@
               <tr>
                 <th scope="row">Sum sesongen</th>
                 <td class="num"><%= insights.bench.totalBench %></td>
-                <td class="num <%= insights.bench.totalAvoidable > 0 ? 'negative' : '' %>"><%= insights.bench.totalAvoidable > 0 ? formatSigned(-insights.bench.totalAvoidable) : '0' %></td>
+                <td class="num <%= insights.bench.totalAvoidable > 0 ? 'negative' : '' %>"><%= insights.bench.totalAvoidable > 0 ? signed(-insights.bench.totalAvoidable) : '0' %></td>
                 <td></td>
               </tr>
             </tfoot>
@@ -114,38 +124,39 @@
   <% } %>
 
   <% if (insights.captains) { %>
-    <section class="card card-wide">
+    <section class="home-section" id="kapteinsfasit">
       <h2>Kapteinsfasit</h2>
+      <p class="dim"><%= rowPeriod(insights.captains.rows) %></p>
       <details class="hint-details">
         <summary>Slik regnes det</summary>
         <p class="hint">To fasiter per runde. «Troppens beste» spør om kapteinen
         din fikk flest rå poeng av de femten — delt topp teller som treff.
         «Global favoritt» spør om kapteinen din fikk minst like mange poeng som
-        spilleren flest i verden kapteinet. Runder der FPL ikke oppgir en global
+        spilleren flest i verden kapteinet. Runder med manglende spillerpoeng eller oppstilling kan falle ut av målingen. Runder der FPL ikke oppgir en global
         favoritt står som «Ikke målt» og teller ikke mot deg.</p>
       </details>
       <div class="stat-strip">
-        <div class="stat"><span class="stat-val"><%= insights.captains.hitSquadPct %> %</span><span class="stat-lbl">Traff troppens beste · <%= insights.captains.counted.squad %> runde<%= insights.captains.counted.squad === 1 ? '' : 'r' %></span></div>
-        <div class="stat"><span class="stat-val"><%= insights.captains.hitGlobalPct === null ? '–' : insights.captains.hitGlobalPct + ' %' %></span><span class="stat-lbl">Minst like god som global favoritt · <%= insights.captains.counted.global %> runde<%= insights.captains.counted.global === 1 ? '' : 'r' %></span></div>
+        <div class="stat"><span class="stat-val"><%= insights.captains.hitSquadPct == null ? 'Ikke målt' : n(insights.captains.hitSquadPct) + ' %' %></span><span class="stat-lbl">Traff troppens beste · <%= insights.captains.counted.squad %> runde<%= insights.captains.counted.squad === 1 ? '' : 'r' %></span></div>
+        <div class="stat"><span class="stat-val"><%= insights.captains.hitGlobalPct == null ? 'Ikke målt' : n(insights.captains.hitGlobalPct) + ' %' %></span><span class="stat-lbl">Minst like god som global favoritt · <%= insights.captains.counted.global %> runde<%= insights.captains.counted.global === 1 ? '' : 'r' %></span></div>
       </div>
       <div class="table-scroll">
         <table class="data"><caption class="sr-only">Kapteinsfasit per runde</caption>
           <thead>
-            <tr><th>Runde</th><th>Kaptein</th><th>Troppens beste</th><th>Global favoritt</th></tr>
+            <tr><th scope="col">Runde</th><th scope="col">Kaptein</th><th scope="col">Troppens beste</th><th scope="col">Global favoritt</th></tr>
           </thead>
           <tbody>
             <% for (const r of insights.captains.rows) { %>
               <tr>
-                <td>R<%= r.gw %></td>
-                <td><%- include('partials/club-badge', { team: { short_name: r.captain.teamShort, code: r.captain.teamCode, name: r.captain.teamShort }, showName: false }) %> <%= r.captain.name %> <span class="dim"><%= r.captain.points %> p</span></td>
+                <th scope="row"><%= n(r.gw) %></th>
+                <td><%- include('partials/club-badge', { team: { short_name: r.captain.teamShort, code: r.captain.teamCode, name: r.captain.teamShort }, showName: false }) %> <%= r.captain.name %> <span class="dim"><%= value(r.captain.points) %> p</span></td>
                 <td>
-                  <%= r.squadBest.name %> <span class="dim"><%= r.squadBest.points %> p</span>
-                  <span class="status <%= r.squadBest.hit ? 'status-best' : 'status-worst' %>"><%= r.squadBest.hit ? '✓' : '–' %></span>
+                  <%= r.squadBest.name %> <span class="dim"><%= value(r.squadBest.points) %> p</span>
+                  <span class="status <%= r.squadBest.hit ? 'status-best' : 'status-worst' %>"><%= r.squadBest.hit ? 'Treff' : 'Bom' %></span>
                 </td>
                 <td>
                   <% if (r.global) { %>
-                    <%= r.global.name %> <span class="dim"><%= r.global.points %> p</span>
-                    <span class="status <%= r.global.hit ? 'status-best' : 'status-worst' %>"><%= r.global.hit ? '✓' : '–' %></span>
+                    <%= r.global.name %> <span class="dim"><%= value(r.global.points) %> p</span>
+                    <span class="status <%= r.global.hit ? 'status-best' : 'status-worst' %>"><%= r.global.hit ? 'Treff' : 'Bom' %></span>
                   <% } else { %>
                     <span class="dim">Ikke målt</span>
                   <% } %>
@@ -159,32 +170,33 @@
   <% } %>
 
   <% if (insights.luck) { %>
-    <section class="card card-wide">
+    <section class="home-section" id="flaks">
       <h2>Flaksbarometer</h2>
+      <p class="dim"><%= rowPeriod(insights.luck.rows) %></p>
       <details class="hint-details">
         <summary>Slik regnes det</summary>
-        <p class="hint">xG og xA er FPLs forventede mål og forventede målgivende,
+        <p class="hint">Forventede mål (xG) og forventede målgivende pasninger (xA) er FPLs estimater,
         regnet ut fra sjansene spilleren var involvert i. Flakspoeng er avstanden
         mellom det spillerne dine faktisk
         leverte og det de var forventet å levere: (mål − xG) ganget med
         poengverdien for posisjonen, pluss (assist − xA) ganget med 3. Positivt
         tall betyr at du fikk mer enn statistikken tilsa. Rundetallet gjelder
-        elleveren som spilte; spillertallene under gjelder hele sesongen,
+        elleveren som spilte. Runder uten måling er utelatt. Spillertallene under gjelder hele sesongen,
         uavhengig av når du kjøpte spilleren.</p>
       </details>
       <div class="stat-strip">
-        <div class="stat"><span class="stat-val <%= insights.luck.total > 0 ? 'accent' : (insights.luck.total < 0 ? 'negative' : '') %>"><%= formatSigned(insights.luck.total) %></span><span class="stat-lbl">Flakspoeng i sesongen</span></div>
+        <div class="stat"><span class="stat-val <%= insights.luck.total > 0 ? 'accent' : (insights.luck.total < 0 ? 'negative' : '') %>"><%= signed(insights.luck.total) %></span><span class="stat-lbl">Avvik i mål og målgivende, målte runder</span></div>
       </div>
       <div class="table-scroll">
         <table class="data data--fit"><caption class="sr-only">Flaksbarometer per runde</caption>
           <thead>
-            <tr><th>Runde</th><th class="num">Flakspoeng</th></tr>
+            <tr><th scope="col">Runde</th><th scope="col" class="num">Flakspoeng</th></tr>
           </thead>
           <tbody>
             <% for (const r of insights.luck.rows) { %>
               <tr>
-                <td>R<%= r.gw %></td>
-                <td class="num <%= r.luck > 0 ? 'accent' : (r.luck < 0 ? 'negative' : '') %>"><%= formatSigned(r.luck) %></td>
+                <th scope="row"><%= n(r.gw) %></th>
+                <td class="num <%= r.luck > 0 ? 'accent' : (r.luck < 0 ? 'negative' : '') %>"><%= signed(r.luck) %></td>
               </tr>
             <% } %>
           </tbody>
@@ -196,18 +208,18 @@
           <div>
             <h3 class="sub-head"><%= tittel %></h3>
             <div class="table-scroll">
-              <table class="data"><caption class="sr-only"><%= tittel %></caption>
+              <table class="data" data-identity="2"><caption class="sr-only"><%= tittel %></caption>
                 <thead>
-                  <tr><th></th><th>Spiller</th><th class="num">Mål/xG</th><th class="num">A/xA</th><th class="num">Flaks</th></tr>
+                  <tr><th scope="col"><span class="sr-only">Klubb</span></th><th scope="col">Spiller</th><th scope="col" class="num">Mål/xG</th><th scope="col" class="num">A/xA</th><th scope="col" class="num">Flaks</th></tr>
                 </thead>
                 <tbody>
                   <% for (const p of liste) { %>
                     <tr>
                       <td><%- include('partials/club-shirt', { team: { code: p.teamCode }, keeper: false }) %></td>
-                      <td><%= p.name %></td>
-                      <td class="num"><%= p.goals %>/<%= p.xg.toLocaleString('nb-NO') %></td>
-                      <td class="num"><%= p.assists %>/<%= p.xa.toLocaleString('nb-NO') %></td>
-                      <td class="num <%= p.luck > 0 ? 'accent' : (p.luck < 0 ? 'negative' : '') %>"><%= formatSigned(p.luck) %></td>
+                      <th scope="row"><%= p.name %></th>
+                      <td class="num"><%= value(p.goals) %>/<%= value(p.xg) %></td>
+                      <td class="num"><%= value(p.assists) %>/<%= value(p.xa) %></td>
+                      <td class="num <%= p.luck > 0 ? 'accent' : (p.luck < 0 ? 'negative' : '') %>"><%= signed(p.luck) %></td>
                     </tr>
                   <% } %>
                 </tbody>
@@ -221,11 +233,10 @@
 
   <% if (insights.dreamTeam) { %>
     <% const POS = { 1: 'Keeper', 2: 'Forsvar', 3: 'Midtbane', 4: 'Spiss' }; %>
-    <section class="card card-wide">
+    <section class="home-section" id="rundens-xi">
       <h2>Rundens XI · runde <%= insights.dreamTeam.gw %></h2>
       <p class="hint">FPLs eget drømmelag for siste ferdigspilte runde.
-      «Startet» og «Benket» viser hvem av dem du eide, og C markerer den som
-      bar kapteinsbindet ditt.</p>
+      «Startet» og «Benket» viser hvem av spillerne du eide. «Kaptein» markerer kapteinen din.</p>
       <div class="stat-strip">
         <div class="stat"><span class="stat-val"><%= insights.dreamTeam.mineCount %> av 11</span><span class="stat-lbl">Av rundens XI eide du</span></div>
         <% if (insights.dreamTeam.topPlayer) { %>
@@ -233,20 +244,20 @@
         <% } %>
       </div>
       <div class="table-scroll">
-        <table class="data"><caption class="sr-only">Rundens XI</caption>
+        <table class="data" data-identity="2"><caption class="sr-only">Rundens XI</caption>
           <thead>
-            <tr><th></th><th>Spiller</th><th>Posisjon</th><th class="num">Poeng</th><th>Din</th></tr>
+            <tr><th scope="col"></th><th scope="col">Spiller</th><th scope="col">Posisjon</th><th scope="col" class="num">Poeng</th><th scope="col">Din</th></tr>
           </thead>
           <tbody>
             <% for (const p of insights.dreamTeam.xi) { %>
               <tr>
                 <td><%- include('partials/club-shirt', { team: { code: p.teamCode }, keeper: p.elementType === 1 }) %></td>
-                <td>
+                <th scope="row">
                   <a href="/spillere?sok=<%= encodeURIComponent(p.name) %>"><%= p.name %></a> <span class="dim"><%= p.teamShort %></span>
-                  <% if (p.captain) { %> <span class="cap">C</span><% } %>
-                </td>
+                  <% if (p.captain) { %> <span class="cap" aria-label="Kaptein">C</span><% } %>
+                </th>
                 <td class="dim"><%= POS[p.elementType] || '–' %></td>
-                <td class="num"><%= p.points %></td>
+                <td class="num"><%= value(p.points) %></td>
                 <td>
                   <% if (p.mine === 'startet') { %><span class="status status-best">Startet</span>
                   <% } else if (p.mine === 'benket') { %><span class="status">Benket</span>
@@ -263,10 +274,10 @@
         <div class="table-scroll">
           <table class="data"><caption class="sr-only">Dine i rundens XI per runde</caption>
             <thead>
-              <tr><% for (const t of insights.dreamTeam.trend) { %><th class="num">R<%= t.gw %></th><% } %></tr>
+              <tr><% for (const t of insights.dreamTeam.trend) { %><th scope="col" class="num">R<%= t.gw %></th><% } %></tr>
             </thead>
             <tbody>
-              <tr><% for (const t of insights.dreamTeam.trend) { %><td class="num <%= t.count > 0 ? 'accent' : '' %>"><%= t.count %></td><% } %></tr>
+              <tr><% for (const t of insights.dreamTeam.trend) { %><td class="num <%= t.count > 0 ? 'accent' : '' %>"><%= value(t.count) %></td><% } %></tr>
             </tbody>
           </table>
         </div>
@@ -274,4 +285,58 @@
     </section>
   <% } %>
 
+<% } %>
+
+<%# v1.11.0: karrieren og merkedagene finnes før første runde — utenfor tomtilstanden. %>
+<% if (insights.career) { %>
+  <section class="card card-wide" id="karriere">
+    <h2>
+      <span class="h2-title">FPL-karrieren</span>
+      <% if (insights.career.best) { %><span class="dim">beste: <%= insights.career.best.season %> · rank <%= n(insights.career.best.rank) %></span><% } %>
+    </h2>
+    <% if (insights.career.seasons.length === 0) { %>
+      <p class="empty">Ingen tidligere sesonger registrert på laget.</p>
+    <% } else { %>
+      <div class="table-scroll">
+        <table class="data data--fit">
+          <caption class="sr-only">Tidligere sesonger</caption>
+          <thead><tr><th scope="col">Sesong</th><th scope="col" class="num">Poeng</th><th scope="col" class="num">Sluttrank</th></tr></thead>
+          <tbody>
+            <% for (const s of insights.career.seasons) { %>
+              <tr<%- s.best ? ' class="row-best"' : '' %>>
+                <td><%= s.season %><% if (s.best) { %> <span class="status status-best">Beste</span><% } %></td>
+                <td class="num"><%= n(s.points) %></td>
+                <td class="num"><%= s.rank == null ? '–' : n(s.rank) %></td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
+    <% if (insights.career.current) { %>
+      <p class="hint">Denne sesongen så langt<% if (insights.career.current.label) { %> (<%= insights.career.current.label %>)<% } %>: <%= n(insights.career.current.points) %> p etter <%= insights.career.current.gws %> runder<% if (insights.career.current.rank != null) { %>, rank <%= n(insights.career.current.rank) %><% } %>.</p>
+    <% } %>
+  </section>
+<% } %>
+
+<% if (insights.badges) { %>
+  <section class="card card-wide" id="merkedager">
+    <h2>
+      <span class="h2-title">Merkedager</span>
+      <span class="dim"><%= insights.badges.filter((b) => b.earned).length %> av <%= insights.badges.length %></span>
+    </h2>
+    <ul class="merke-liste">
+      <% for (const b of insights.badges) { %>
+        <li class="merke<%= b.earned ? '' : ' merke--laast' %>">
+          <span class="merke-tittel"><%= b.title %></span>
+          <span class="merke-tekst"><%= b.description %></span>
+          <% if (b.earned) { %>
+            <span class="merke-detalj"><%= b.detail ?? ('Runde ' + b.gw) %><% if (b.detail && !String(b.detail).startsWith('Runde') && b.gw != null) { %> · Runde <%= b.gw %><% } %></span>
+          <% } else { %>
+            <span class="merke-detalj">Ikke opptjent ennå</span>
+          <% } %>
+        </li>
+      <% } %>
+    </ul>
+  </section>
 <% } %>

@@ -1,3 +1,5 @@
+import * as display from './services/display.js';
+import { requestSources } from './services/fplClient.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -59,6 +61,9 @@ export function createApp() {
 
   // Klubbgrafikk: mappa leses én gang; app.locals når alle views og partials
   // via res.render uten at rutene må sende det.
+  app.locals.display = display;
+  app.locals.formatDateTime = formatDateTime;
+  app.locals.formatTime = formatTime;
   app.locals.clubAssets = loadClubAssets(path.join(rootDir, 'public', 'img', 'clubs'));
 
   app.use(compression());
@@ -78,6 +83,8 @@ export function createApp() {
     }),
   );
 
+  app.use(requestSources);
+
   // res.renderPage(view, data): rendrer viewet og legger resultatet inn i
   // layout.ejs som `body` — vår layout-løsning uten ekstra avhengigheter.
   app.use((req, res, next) => {
@@ -86,21 +93,23 @@ export function createApp() {
         if (err) return next(err);
         // Alderstak (v1.4.0): alle sider måles mot bootstrap-taket; ruter med
         // strengere krav (live) sender sin egen staleSince i data.
-        const stale = staleInfo();
+        // /offline lagres av service workeren og må være uavhengig av serverstatus.
+        const offline = view === 'offline';
+        const stale = offline ? null : staleInfo();
         res.render('layout', {
           body,
           title: data.title ?? 'FPL-dashboard',
           // req.path er relativ til router-mounten (alltid '/' inne i f.eks.
           // /spillere), så nav-markeringen må bruke hele stien.
           path: req.originalUrl.split('?')[0],
-          gameUpdating: isGameUpdating(),
+          gameUpdating: !offline && isGameUpdating(),
           staleSince: data.staleSince !== undefined
             ? data.staleSince
             : stale?.tooOld ? formatTime(stale.fetchedIso) : null,
           version,
           assetVersion,
           iconVersion: ICON_VERSION,
-          startedAt,
+          startedAt: offline ? null : startedAt,
         });
       });
     };

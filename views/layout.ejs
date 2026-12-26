@@ -2,13 +2,13 @@
 <html lang="nb">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title><%= title %> · FPL-dashboard</title>
   <link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">⚽</text></svg>'>
   <!-- PWA (v1.12.0): manifest + ikoner er versjonert med ICON_VERSION; asset-
        versjonen leses av SW-registreringen i app.js (ny ?v per deploy). -->
   <meta name="fpl-asset-version" content="<%= assetVersion %>">
-  <meta name="theme-color" content="#37003C">
+  <meta name="theme-color" content="#091f20">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="FPL">
   <link rel="manifest" href="/manifest.webmanifest?v=<%= iconVersion %>">
@@ -25,6 +25,7 @@
         t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
       }
       document.documentElement.setAttribute('data-theme', t);
+      if (t === 'light') document.querySelector('meta[name="theme-color"]').content = '#f4f9f7';
     })();
   </script>
   <!-- Fonten er uendret innhold: ?v bumpes for hånd, og MÅ være identisk med
@@ -34,45 +35,53 @@
 </head>
 <body>
   <a class="skip-link" href="#innhold">Hopp til innhold</a>
+  <%
+    const first = [['/', 'Oversikt'], ['/spillere', 'Spillere'], ['/lag', 'Mitt lag'], ['/live', 'Live']];
+    const more = [['/overganger', 'Overganger'], ['/liga', 'Liga'], ['/innsikt', 'Innsikt'], ['/brief', 'Rundebrief'], ['/nyheter', 'Nyheter']];
+    const active = first.concat(more).find(([url]) => path === url || path === url + '/');
+  %>
   <header class="topbar">
-    <a class="wordmark" href="/">FPL<span>dashboard</span></a>
-    <!-- aria-current skrives uescapet: escaping gjør anførselstegnene til
-         &#34;, og da matcher attributtet hverken CSS-en eller skjermlesere.
-         Verdiene er faste strenger, ikke brukerinnhold. -->
+    <a class="wordmark" href="/" aria-label="FPL, oversikt">FPL</a>
     <nav aria-label="Hovedmeny">
-      <a href="/" <%- path === '/' ? 'aria-current="page"' : '' %>>Dashbord</a>
-      <a href="/spillere" <%- path.startsWith('/spillere') ? 'aria-current="page"' : '' %>>Spillere</a>
-      <a href="/lag" <%- path === '/lag' || path.startsWith('/lag/') ? 'aria-current="page"' : '' %>>Lag</a>
-      <a href="/overganger" <%- path.startsWith('/overganger') ? 'aria-current="page"' : '' %>>Overganger</a>
-      <a href="/liga" <%- path.startsWith('/liga') ? 'aria-current="page"' : '' %>>Liga</a>
-      <a href="/innsikt" <%- path.startsWith('/innsikt') ? 'aria-current="page"' : '' %>>Innsikt</a>
-      <a href="/brief" <%- path.startsWith('/brief') ? 'aria-current="page"' : '' %>>Brief</a>
-      <a href="/live" <%- path.startsWith('/live') ? 'aria-current="page"' : '' %>>Live</a>
-      <a href="/nyheter" <%- path.startsWith('/nyheter') ? 'aria-current="page"' : '' %>>Nyheter</a>
-      <a class="marsk-link" href="https://marsk.no/" referrerpolicy="no-referrer" aria-label="Til marsk.no">marsk.no</a>
+      <% for (const [url, name] of first) { %>
+        <a href="<%= url %>" <%- url === active?.[0] ? 'aria-current="page"' : '' %>>
+          <%- include('partials/icon', { icon: name }) %><span><%= name %></span>
+        </a>
+      <% } %>
+      <details class="more-nav<%= more.includes(active) ? ' current' : '' %>">
+        <summary><%- include('partials/icon', { icon: 'Meny' }) %><span>Meny</span></summary>
+        <div class="more-links">
+          <% for (const [url, name] of more) { %>
+            <a href="<%= url %>" <%- url === active?.[0] ? 'aria-current="page"' : '' %>><%= name %></a>
+          <% } %>
+          <a class="marsk-link" href="https://marsk.no/" referrerpolicy="no-referrer" aria-label="Til marsk.no">marsk.no</a>
+        </div>
+      </details>
     </nav>
+    <span class="location"><%= active?.[1] ?? title %></span>
     <%- include('partials/theme-toggle') %>
   </header>
 
   <% if (gameUpdating) { %>
-    <div class="banner" role="status">
-      FPL oppdaterer spillet akkurat nå — viser sist kjente data.
+    <div class="banner" role="status" data-fetch-warning>
+      Vi får ikke hentet FPL-data nå. Noen tall kan være forsinket.
     </div>
   <% } %>
   <% if (staleSince) { %>
-    <div class="banner" role="status">
-      Viser data fra <%= staleSince %> — får ikke kontakt med FPL akkurat nå.
+    <div class="banner" role="status" data-age-warning>
+      Viser data fra kl. <%= staleSince %>. FPL har ikke levert nyere tall.
     </div>
   <% } %>
 
   <main id="innhold">
     <%- body %>
+    <% if (path !== '/' && path !== '/live') { %><%- include('partials/sources') %><% } %>
   </main>
 
   <footer>
     <p>Uoffisielt verktøy. Data fra Fantasy Premier League.</p>
     <p class="credit">Klubbmerker og drakter tilhører respektive klubber og Premier League.</p>
-    <p class="version">v<%= version %> · sist oppdatert <%= startedAt %></p>
+    <p class="version">v<%= version %><% if (startedAt) { %> · Appen startet <%= startedAt %><% } %></p>
   </footer>
 
   <script src="/app.js?v=<%= assetVersion %>" defer></script>

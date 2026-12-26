@@ -1,7 +1,4 @@
-/* FPL-dashboard — «Matchday»: mørkt kampkveld-tema.
-   Hele paletten ligger som variabler i :root. Kontrastparene er verifisert
-   mot WCAG (≥ 4.5:1 løpende tekst, ≥ 3:1 grafiske merker) — se plan-filen. */
-
+/* Hallmark · scope app · FPL · Archivo · lokal kampvisning */
 @font-face {
   font-family: 'Archivo';
   src: url('/fonts/archivo-var.woff2?v=1') format('woff2-variations');
@@ -13,93 +10,68 @@
 :root {
   color-scheme: dark;
 
-  /* Flater — FPL-lilla natt. Mørkt er basen: det man får uten JS. */
-  --bg: #170826;
-  --surface: #221035;
-  --surface-2: #2d1846;
-  --surface-3: #3a2358;
-  --border: rgba(190, 160, 255, 0.14);
-  --border-strong: rgba(190, 160, 255, 0.3);
-  --row-alt: rgba(190, 160, 255, 0.05);
-
-  /* Tekst */
-  --text: #f4f1fa;
-  --text-dim: #b8a9d1;
-  --dim-strong: #a293c0;
-
-  /* Grønn = handling. --accent er FYLL (mørk tekst oppå), --accent-text er
-     grønn som tekst — i lyst tema blir den mørkegrønn, FPL-grønn på hvitt
-     er 1,34:1. */
-  --accent: #00ff87;
-  --accent-text: #00ff87;
-  --accent-ink: #170826;
-  --accent-soft: rgba(0, 255, 135, 0.12);
-
-  /* Rosa = kaptein, live, negativt varsel. Fyll/tekst/ink som for grønn. */
-  --accent-2: #e90052;
-  --accent-2-text: #ff4d99;
-  --accent-2-ink: #ffffff;
-  --accent-2-soft: rgba(233, 0, 82, 0.14);
-
-  /* Cyan = AI-innhold */
-  --cyan: #04f5ff;
-  --cyan-text: #04f5ff;
-  --cyan-soft: rgba(4, 245, 255, 0.12);
-
-  --negative: #ff5c8a;
-  --warn-bg: #3d2f0f;
-  --warn-border: #8a6d1f;
-  --warn-text: #ffd166;
-
-  /* FDR — FPLs egne farger, like i begge temaer. 1/4/5 hvit tekst, 2/3 lilla. */
-  --fdr-1: #375523;
-  --fdr-2: #01fc7a;
-  --fdr-3: #e7e7e7;
-  --fdr-4: #e6003c; /* FPL: #ff1751 (3,8:1 mot hvit) — mørknet til 4,7:1 for 12 px-tekst (QA-funn 11) */
-  --fdr-5: #80072d;
+  --bg: #091f20;
+  --surface: #102b2b;
+  --surface-2: #193837;
+  --surface-3: #254341;
+  --border: #355351;
+  --border-strong: #7a9d97;
+  --row-alt: #143130;
+  --text: #f3fbf8;
+  --text-dim: #b7ceca;
+  --dim-strong: #abc5c1;
+  --accent: #a2edbf;
+  --accent-text: #a2edbf;
+  --accent-ink: #082b23;
+  --accent-soft: #193f34;
+  --accent-2: #ffa668;
+  --accent-2-text: #ffbd8b;
+  --accent-2-ink: #1e2219;
+  --accent-2-soft: #4b3627;
+  --cyan: #90d5f2;
+  --cyan-text: #98d6f1;
+  --cyan-soft: #143f49;
+  --negative: #ffa7a0;
+  --warn-bg: #423216;
+  --warn-border: #d6a146;
+  --warn-text: #ffdb99;
+  --fdr-1: #20603c;
+  --fdr-2: #9ee5ba;
+  --fdr-3: #d8e3e1;
+  --fdr-4: #a33142;
+  --fdr-5: #620e31;
   --fdr-ink-light: #ffffff;
-  --fdr-ink-dark: #37003C;
-  --fdr-blank: #2d1846;
-
-  /* Topbar er FPL-lilla i begge temaer — merkevareankeret. */
-  --topbar-bg: #37003C;
-  --topbar-text: #ffffff;
-  --topbar-dim: #d9cfe0;
-  --topbar-hover: rgba(255, 255, 255, 0.1);
-
-  /* Hero */
-  --hero-from: #221035;
-  --hero-to: #3a2358;
-  --hero-text: #f4f1fa;
-  --hero-dim: #b8a9d1;
-  --hero-link: #00ff87; /* lenke på lilla flate — grønn i begge temaer, som topbar-logoen */
-
-  /* Banen, skygger, scrollbar, fokus, plassholder */
-  --pitch-line: rgba(240, 253, 248, 0.09);
-  --pitch-stripe-a: rgba(0, 255, 135, 0.055);
-  --pitch-stripe-b: rgba(0, 255, 135, 0.03);
-  --shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-  /* Bakteppet bak spillerkort-modalen (v1.8.0). */
-  --overlay: rgba(10, 3, 18, 0.72);
-  --scrollbar-thumb: #5c4a80;
-  --scrollbar-thumb-hover: #7a66a3;
-  --focus: #00ff87;
-  --club-fallback: #3a2358;
+  --fdr-ink-dark: #102525;
+  --fdr-blank: #1a3837;
+  --topbar-bg: #091f20;
+  --topbar-text: #f3fbf8;
+  --topbar-dim: #b7ceca;
+  --topbar-hover: #1b3938;
+  --hero-text: #f7fffc;
+  --hero-dim: #d9f2ec;
+  --pitch-line: #508478;
+  --pitch-stripe-a: #0e5244;
+  --pitch-stripe-b: #175b4c;
+  --scrollbar-thumb: #749892;
+  --scrollbar-thumb-hover: #9bb8b0;
+  --focus: #ffe16f;
+  --club-fallback: #416964;
+  --overlay: rgba(4, 18, 18, 0.68);
+  --shadow: 0 2px 8px rgba(4, 18, 18, 0.14);
 
   /* Typografi */
   --font-display: 'Archivo', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'SF Mono', monospace;
+  --font-body: Archivo, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   /* 0.7rem = 11,2 px var under lesbarhetsgrensa på tabellhoder, statetiketter
      og statuspiller (fiks 6, v1.13.2). 0.75rem = 12 px. */
   --fs-xs: 0.75rem;
-  --fs-sm: 0.8rem;
-  --fs-base: 0.9rem;
+  --fs-sm: 0.875rem;
+  --fs-base: 0.9375rem;
   --fs-md: 1rem;
   --fs-lg: 1.2rem;
   --fs-xl: 1.5rem;
   --fs-2xl: 1.9rem;
-  --fs-hero: clamp(2.6rem, 9vw, 4.2rem);
+  --fs-hero: 2.75rem;
 
   /* Rytme */
   --space-1: 0.25rem;
@@ -108,14 +80,14 @@
   --space-4: 1rem;
   --space-5: 1.5rem;
   --space-6: 2.5rem;
-  /* Høyden på den sticky topbaren. Alt annet som festes til toppen må ligge
-     under denne, ellers legger menyen seg over innholdet (QA-funn P0-2). */
-  --topbar-h: 57px;
+  --topbar-h: 4.5rem;
+  --gutter: clamp(1rem, 4vw, 2rem);
+  --nav-safe: 0px;
   --radius: 12px;
   --radius-sm: 8px;
   --radius-pill: 999px;
   --pad: 1rem;
-  --maxw: 1160px;
+  --maxw: 1240px;
 }
 
 /* Lyst tema — FPL-dagslys. Settes av inline-scriptet i layout.ejs (lagret
@@ -123,57 +95,54 @@
    fargetokens: alt annet arves fra :root. */
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f4f2f8;
+  --bg: #f4f9f7;
   --surface: #ffffff;
-  --surface-2: #efeaf4;
-  --surface-3: #e3dcec;
-  --border: rgba(55, 0, 60, 0.12);
-  --border-strong: rgba(55, 0, 60, 0.25);
-  --row-alt: rgba(55, 0, 60, 0.04);
-  --text: #37003C;
-  --text-dim: #5c4a6b;
-  --dim-strong: #665573;
-  --accent: #00ff87;
-  --accent-text: #04703d;
-  --accent-ink: #37003C;
-  --accent-soft: rgba(0, 255, 135, 0.18);
-  --accent-2: #e90052;
-  --accent-2-text: #c2003f;
+  --surface-2: #e9f2ef;
+  --surface-3: #d8ebe5;
+  --border: #bdd2cb;
+  --border-strong: #5e7a73;
+  --row-alt: #f2f8f6;
+  --text: #0d2527;
+  --text-dim: #405d58;
+  --dim-strong: #46615d;
+  --accent: #075c46;
+  --accent-text: #005841;
+  --accent-ink: #ffffff;
+  --accent-soft: #d5f0e3;
+  --accent-2: #8c350b;
+  --accent-2-text: #8b350c;
   --accent-2-ink: #ffffff;
-  --accent-2-soft: rgba(233, 0, 82, 0.1);
-  --cyan: #04f5ff;
-  --cyan-text: #0b6f78;
-  --cyan-soft: rgba(4, 245, 255, 0.14);
-  --negative: #c2003f;
-  --warn-bg: #fff3cd;
-  --warn-border: #e0b84a;
-  --warn-text: #6b4d00;
-  --fdr-1: #375523;
-  --fdr-2: #01fc7a;
-  --fdr-3: #e7e7e7;
-  --fdr-4: #e6003c; /* FPL: #ff1751 (3,8:1 mot hvit) — mørknet til 4,7:1 for 12 px-tekst (QA-funn 11) */
-  --fdr-5: #80072d;
+  --accent-2-soft: #ffe9d8;
+  --cyan: #00546c;
+  --cyan-text: #00516a;
+  --cyan-soft: #dcf3f9;
+  --negative: #9b2632;
+  --warn-bg: #fff0d2;
+  --warn-border: #a36410;
+  --warn-text: #713b04;
+  --fdr-1: #20603c;
+  --fdr-2: #9ee5ba;
+  --fdr-3: #d8e3e1;
+  --fdr-4: #a33142;
+  --fdr-5: #620e31;
   --fdr-ink-light: #ffffff;
-  --fdr-ink-dark: #37003C;
-  --fdr-blank: #efeaf4;
-  --topbar-bg: #37003C;
-  --topbar-text: #ffffff;
-  --topbar-dim: #d9cfe0;
-  --topbar-hover: rgba(255, 255, 255, 0.1);
-  --hero-from: #37003C;
-  --hero-to: #5e1a6b;
-  --hero-text: #ffffff;
-  --hero-dim: #d9cfe0;
-  --hero-link: #00ff87;
-  --pitch-line: rgba(55, 0, 60, 0.12);
-  --pitch-stripe-a: rgba(0, 255, 135, 0.16);
-  --pitch-stripe-b: rgba(0, 255, 135, 0.1);
-  --shadow: 0 2px 8px rgba(55, 0, 60, 0.12);
-  --overlay: rgba(55, 0, 60, 0.45);
-  --scrollbar-thumb: #c9bfd6;
-  --scrollbar-thumb-hover: #b1a4c2;
-  --focus: #37003C;
-  --club-fallback: #e3dcec;
+  --fdr-ink-dark: #102525;
+  --fdr-blank: #e0eeeb;
+  --topbar-bg: #f4f9f7;
+  --topbar-text: #0d2527;
+  --topbar-dim: #405d58;
+  --topbar-hover: #e1f1eb;
+  --hero-text: #f7fffc;
+  --hero-dim: #d9f2ec;
+  --pitch-line: #508478;
+  --pitch-stripe-a: #0e5244;
+  --pitch-stripe-b: #175b4c;
+  --scrollbar-thumb: #58746e;
+  --scrollbar-thumb-hover: #244844;
+  --focus: #5925b1;
+  --club-fallback: #e2ece9;
+  --overlay: rgba(4, 18, 18, 0.68);
+  --shadow: 0 2px 8px rgba(4, 18, 18, 0.14);
 }
 
 * {
@@ -191,6 +160,8 @@
 
 body {
   margin: 0;
+  padding-bottom: var(--nav-safe);
+  overflow-wrap: anywhere;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
@@ -256,7 +227,7 @@ a:hover {
 }
 
 .chip-navn {
-  flex: 0 0 8.5rem;
+  flex: 0 1 8.5rem;
   font-weight: 600;
 }
 
@@ -264,141 +235,194 @@ a:hover {
   flex: 1 1 14rem;
 }
 
-/* ---------- Toppmeny ---------- */
+/* Hovedmeny. Det samme disclosure-elementet fungerer også uten JS. */
+html { scroll-padding-block: var(--space-2) calc(var(--nav-safe) + var(--space-2)); }
 
-/* Topbaren er én linje overalt. På smale skjermer scroller nav-en vannrett
-   med kantfade i stedet for å brekke til flere linjer. */
 .topbar {
   display: flex;
   align-items: center;
   gap: var(--space-5);
-  height: var(--topbar-h);
-  padding: 0 1.25rem;
+  min-height: var(--topbar-h);
+  padding-inline: max(var(--gutter), (100% - var(--maxw)) / 2 + var(--gutter));
+  border-bottom: 1px solid var(--border);
   background: var(--topbar-bg);
   color: var(--topbar-text);
-  position: sticky;
-  top: 0;
-  z-index: 10;
 }
 
+input::placeholder, textarea::placeholder { color: var(--text-dim); opacity: 1; }
 .wordmark {
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: var(--fs-lg);
-  letter-spacing: -0.02em;
-  color: var(--topbar-text);
-  flex: 0 0 auto;
-}
-
-.wordmark span {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.topbar nav {
-  display: flex;
-  gap: var(--space-1);
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  scroll-snap-type: x proximity;
-}
-
-.topbar nav::-webkit-scrollbar {
-  display: none;
-}
-
-.topbar nav a {
-  flex: 0 0 auto;
-  color: var(--topbar-dim);
-  padding: 0.35rem 0.75rem;
-  border-radius: var(--radius-pill);
-  font-size: var(--fs-base);
-  font-weight: 500;
-  scroll-snap-align: start;
-}
-
-.topbar nav .marsk-link {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  white-space: nowrap;
+  color: var(--accent-text);
+  font: 900 2rem/1 var(--font-display);
+  letter-spacing: -0.055em;
+  transform: skewX(-10deg);
 }
 
-.topbar nav a:hover {
+.wordmark:hover { text-decoration: none; }
+
+.topbar nav {
+  display: flex;
+  align-self: stretch;
+  color: var(--topbar-dim);
+  font-weight: 700;
+}
+
+.topbar nav a, .topbar summary {
+  color: inherit;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  outline-offset: -4px;
+}
+
+.topbar summary::-webkit-details-marker { display: none; }
+.topbar summary { height: 100%; list-style: none; }
+
+.topbar nav a:hover, .topbar summary:hover, .more-nav[open] summary {
   color: var(--topbar-text);
   background: var(--topbar-hover);
   text-decoration: none;
 }
 
-.topbar nav a[aria-current='page'] {
-  color: var(--accent-ink);
-  background: var(--accent);
-  font-weight: 600;
+.topbar a[aria-current], .more-nav.current summary {
+  color: var(--accent-text);
+  box-shadow: inset 0 -3px currentColor;
 }
 
-.topbar :focus-visible {
-  outline-color: var(--topbar-text);
+.more-nav { position: relative; }
+.more-links {
+  position: absolute;
+  z-index: 20;
+  top: 100%;
+  right: 0;
+  width: min(17rem, 95vw);
+  max-height: 75dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  padding: var(--space-2);
 }
 
+.more-links a { border-radius: var(--radius-sm); }
+.more-links a[aria-current] { background: var(--accent-soft); }
+
+.location { display: none; }
 .theme-toggle {
-  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
   margin-left: auto;
-  width: 36px;
-  height: 36px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--topbar-hover);
-  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
   background: transparent;
   color: var(--topbar-text);
   cursor: pointer;
-  padding: 0;
 }
-
-.theme-toggle:hover {
-  background: var(--topbar-hover);
-}
-
-.theme-toggle .theme-icon {
-  display: none;
-  width: 20px;
-  height: 20px;
-}
-
+.theme-toggle:hover { background: var(--topbar-hover); }
+.theme-icon { display: none; width: 20px; height: 20px; }
 .theme-toggle[data-mode='auto'] .theme-icon--auto,
 .theme-toggle[data-mode='light'] .theme-icon--light,
 .theme-toggle[data-mode='dark'] .theme-icon--dark {
   display: block;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 54rem) {
   :root {
-    --topbar-h: 50px;
+    --topbar-h: 3.625rem;
+    --nav-safe: calc(4.25rem + env(safe-area-inset-bottom));
   }
 
-  .topbar {
-    gap: var(--space-3);
-    padding: 0 0.9rem;
-  }
+  .wordmark { font-size: 1.6875rem; }
+  .topbar { gap: var(--space-3); flex-wrap: wrap; container: headerbar / inline-size; }
+  .location { display: block; min-width: 0; font-weight: 700; margin-left: auto; }
+  .theme-toggle { margin-left: 0; }
 
-  /* Kantfade som hint om at menyen kan dras sidelengs. Faden vises bare på
-     siden(e) det faktisk finnes uscrollet innhold — app.js togglar klassene
-     ved scroll/resize. Uten JS: ingen fade, men menyen scroller fortsatt. */
   .topbar nav {
-    --nav-fade-l: 0px;
-    --nav-fade-r: 0px;
-    mask-image: linear-gradient(90deg, transparent, #000 var(--nav-fade-l), #000 calc(100% - var(--nav-fade-r)), transparent);
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--nav-fade-l), #000 calc(100% - var(--nav-fade-r)), transparent);
+    position: fixed;
+    z-index: 15;
+    inset: auto 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    border-top: 1px solid var(--border);
+    background: var(--topbar-bg);
+    font-size: 0.8125rem;
+  }
+  .topbar nav > a, .topbar summary {
+    flex-direction: column;
+    justify-content: center;
+    padding: 0.375rem 0.125rem;
+    gap: var(--space-1);
+    min-height: 3.875rem;
+    line-height: 1.1;
+    text-align: center;
   }
 
-  .topbar nav.nav-overflow-left {
-    --nav-fade-l: 28px;
+  .topbar nav > a[aria-current], .more-nav.current summary {
+    box-shadow: inset 0 3px currentColor;
   }
+  .more-links {
+    top: auto;
+    bottom: 100%;
+    max-height: calc(100dvh - var(--nav-safe) - 1rem);
+    font-size: 1rem;
+  }
+}
 
-  .topbar nav.nav-overflow-right {
-    --nav-fade-r: 28px;
+/* Ved sterk tekstforstørrelse kan ikke fem ord ligge på samme linje.
+   Behold alle fem handlinger og deres tilgjengelige navn. */
+@container headerbar (width < 17rem) {
+  .location { order: 2; flex-basis: 100%; }
+  .theme-toggle { margin-left: auto; }
+  .topbar nav > a, .topbar summary { min-height: 64px; }
+  .topbar nav > a span, .more-nav summary span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
   }
+  .topbar nav > a:focus-visible span, .more-nav:not([open]) summary:focus-visible span {
+    inset: auto 0.25rem 100%;
+    background: var(--surface);
+    width: auto;
+    height: auto;
+    clip-path: none;
+    padding-block: var(--space-1);
+  }
+  .more-nav:not([open]) summary:focus-visible span { left: auto; width: 95vw; }
+  .more-links { max-height: calc(100dvh - 76px); }
+}
+
+.more-links .marsk-link {
+  margin-top: var(--space-1);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--accent-text);
+}
+.marsk-link::after {
+  content: '↗' / '';
+  margin-left: auto;
+}
+
+/* Gi hele høyden til innholdet på lave flater og ved kraftig forstørring. */
+@media (max-width: 54rem) and (max-height: 27rem) {
+  :root { --nav-safe: 0px; }
+  .topbar { padding-top: var(--space-1); gap: var(--space-1); }
+  .topbar nav { position: static; order: 1; width: 100%; padding-bottom: 0; }
+  .more-links { top: 100%; bottom: auto; max-height: 52dvh; }
 }
 
 /* ---------- Banner (503) ---------- */
@@ -416,95 +440,21 @@ a:hover {
 main {
   max-width: var(--maxw);
   margin: 0 auto;
-  padding: var(--space-5) 1.25rem var(--space-6);
+  padding: var(--space-5) var(--gutter) var(--space-6);
 }
 
 footer {
   max-width: var(--maxw);
   margin: 0 auto;
-  padding: var(--space-4) 1.25rem var(--space-6);
+  padding: var(--space-4) var(--gutter) var(--space-6);
   color: var(--text-dim);
   font-size: var(--fs-sm);
-}
-
-/* ---------- Hero: deadline-scoreboard (signaturelementet) ---------- */
-
-.hero {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(160deg, var(--hero-from), var(--hero-to));
-  color: var(--hero-text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: var(--space-6) var(--pad);
-  margin-bottom: var(--space-5);
-  text-align: center;
-}
-
-/* Hairline i bunnen: signaturen som gjør heroen til et scoreboard. */
-.hero::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0 0;
-  height: 3px;
-  background: linear-gradient(90deg, var(--accent), var(--cyan));
-}
-
-.eyebrow {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-3);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--hero-dim);
-}
-
-.gw-badge {
-  display: inline-block;
-  background: var(--accent);
-  border: 0;
-  border-radius: var(--radius-pill);
-  padding: 0.15rem 0.7rem;
-  font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--accent-ink);
-}
-
-.hero h1 {
-  margin: 0;
-  font-size: var(--fs-xl);
-  font-weight: 700;
-}
-
-.hero-date {
-  margin: 0 0 var(--space-5);
-  color: var(--hero-dim);
 }
 
 /* Kalenderabonnement (v1.9.0): lenke under nedtellingen på / og i sidehodet på /brief */
 .hero-links {
   margin: var(--space-4) 0 0;
   font-size: var(--fs-sm);
-}
-
-.hero-links-hint {
-  color: var(--text-dim);
-}
-
-.hero .hero-links-hint {
-  color: var(--hero-dim);
-}
-
-/* QA-funn 3 (v1.12.1): den globale lenkefargen er mørkegrønn i lyst tema og
-   forsvinner på gradienten (1,85:1). Hero-en er lilla i begge temaer, så
-   «grønn tekst kun i mørkt tema» gjelder ikke her — samme unntak som logoen. */
-.hero a {
-  color: var(--hero-link);
 }
 
 .hero-links code {
@@ -525,7 +475,7 @@ footer {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
   gap: var(--space-3);
 }
 
@@ -540,8 +490,7 @@ footer {
 }
 
 .merke--laast {
-  opacity: 0.55;
-  filter: grayscale(1);
+  background: var(--surface);
 }
 
 .merke-tittel {
@@ -572,43 +521,6 @@ footer {
   white-space: nowrap;
 }
 
-.countdown {
-  display: flex;
-  justify-content: center;
-  gap: clamp(0.75rem, 4vw, 2rem);
-}
-
-.countdown .unit {
-  display: flex;
-  flex-direction: column;
-  min-width: 3.2ch;
-}
-
-.countdown .val {
-  font-family: var(--font-display);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--fs-hero);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  color: var(--hero-text);
-  line-height: 1.05;
-}
-
-.countdown .lbl {
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  font-size: var(--fs-xs);
-  color: var(--hero-dim);
-}
-
-.deadline-passed {
-  font-family: var(--font-display);
-  font-size: var(--fs-xl);
-  color: var(--hero-text);
-  font-weight: 700;
-  margin: 0;
-}
-
 /* ---------- Kort og grid ---------- */
 
 .grid {
@@ -623,14 +535,6 @@ footer {
   align-items: start;
 }
 
-/* Dashbordets fire kort: auto-fit ga tre i bredden og ett alene på siste rad
-   ved 1440 px. Låst til 2 x 2 fra 900 px og opp. */
-@media (min-width: 900px) {
-  .grid-quad {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -643,8 +547,6 @@ footer {
   margin-bottom: var(--space-4);
 }
 
-/* Ett korthode-mønster på alle sider: liten majuskel-etikett til venstre,
-   plass til et tall eller merke til høyre. */
 .card h2 {
   display: flex;
   align-items: baseline;
@@ -652,19 +554,10 @@ footer {
   flex-wrap: wrap; /* QA-funn 5: lang meta («generert … · neste …») faller ned i stedet for å bli overlappet */
   gap: var(--space-2);
   margin: 0 0 var(--space-3);
-  font-family: var(--font-display);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--text-dim);
-}
-
-/* Høyresiden av et korthode kan ha flere elementer (formasjon + chip). */
-.card h2 .h2-meta {
-  display: inline-flex;
-  gap: var(--space-2);
-  align-items: baseline;
+  font-size: var(--fs-lg);
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  font-weight: 800;
 }
 
 .h2-title {
@@ -691,7 +584,6 @@ footer {
   font-family: var(--font-display);
   font-size: var(--fs-xs);
   font-weight: 800;
-  letter-spacing: 0.08em;
 }
 
 .empty {
@@ -704,19 +596,50 @@ footer {
 /* Standard: bare vannrett scroll. Uten indre vertikal scroll kan tabellhodet
    aldri bli hengende under toppmenyen — siden scroller som vanlig. */
 .table-scroll {
+  /* Hold absolutt plasserte skjermlesertekster i tabellens rulleområde. */
+  position: relative;
   overflow-x: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
-  --fade-l: 0px;
-  --fade-r: 0px;
-  mask-image: linear-gradient(90deg, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+  border-inline: 2px solid transparent;
 }
 
-/* Kanthint om at boksen kan dras sidelengs — samme mekanikk som menyen.
-   app.js togglar klassene. Uten JS: ingen fade, men boksen scroller. */
-.table-scroll.table-fade-left { --fade-l: 28px; }
-.table-scroll.table-fade-right { --fade-r: 28px; }
+/* La lag, spiller eller runde følge tallene helt til siste kolonne.
+   Spillerlisten og kampmatrisen har egne regler for drakt og klubb. */
+.table-scroll:not(.player-table-scroll, .fixtures, #live-player-scroll, #duell *, #planner-compare *) {
+  container-type: inline-size;
+  & > table.data {
+    border-collapse: separate;
+    border-spacing: 0;
+    width: max-content;
+  }
+  & > table.data:not(.data--fit) { min-width: 100%; }
+  & > table.data > :is(thead, tbody, tfoot) > tr > :is(td, th):not([colspan], .rang) {
+    max-width: 50cqw;
+    padding-inline: min(.6rem, 2cqw);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & > table.data:not([data-identity]) > * > tr > :first-child:not([colspan]),
+  & > table[data-identity="2"] > * > tr > :nth-child(2),
+  & > table[data-identity="3"] > * > tr > :nth-child(3) {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    max-width: 40cqw;
+    border-inline-end: 1px solid var(--border);
+    background: var(--row-bg, var(--bg));
+  }
+  & tr:is(:hover, :focus-within), & tr.row-rival { --row-bg: var(--surface-2); }
+  & tr.row-me { --row-bg: var(--accent-soft); }
+  & :is(.club, .status) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+}
+.card .table-scroll { --row-bg: var(--surface); }
+#evaluer details summary { min-height: 44px; padding-block: .7rem; }
+#rundens-xi th a { display: inline-flex; align-items: center; min-height: 44px; }
+/* Kanthint uten å dempe tekst, faste celler eller fokus i rulleflaten. */
+.table-scroll.table-fade-left { border-left-color: var(--border-strong); }
+.table-scroll.table-fade-right { border-right-color: var(--border-strong); }
 
 .table-scroll::-webkit-scrollbar {
   width: 10px;
@@ -744,7 +667,7 @@ footer {
    kan scrolle boksen opp bak toppmenyen (se mobilreserven lenger oppe). */
 .table-scroll--pinned {
   overflow: auto;
-  max-height: min(75vh, calc(100dvh - var(--topbar-h) - 14rem));
+  max-height: min(75vh, max(14rem, 100dvh - var(--nav-safe) - 4rem));
 }
 
 .table-scroll--pinned table.data thead th {
@@ -752,17 +675,6 @@ footer {
   top: 0;
   background: var(--surface);
   z-index: 1;
-}
-
-/* Reserven må være større enn alt innhold UNDER boksen (footer + marger),
-   ellers kan siden scrolle boksen opp bak topbaren — footeren brekker til
-   flere linjer på mobil og trenger mer. max() beskytter lave
-   landskapsvinduer mot en kollapset boks. Blokka MÅ stå etter regelen over:
-   lik spesifisitet, så rekkefølgen avgjør. */
-@media (max-width: 640px) {
-  .table-scroll--pinned {
-    max-height: max(14rem, calc(100dvh - var(--topbar-h) - 19rem));
-  }
 }
 
 table.data {
@@ -774,9 +686,7 @@ table.data {
 
 table.data th {
   text-align: left;
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: var(--fs-sm);
   color: var(--dim-strong);
   font-weight: 600;
   padding: 0.35rem 0.6rem;
@@ -792,7 +702,7 @@ table.data th.num {
 }
 
 table.data td {
-  padding: 0.5rem 0.6rem;
+  padding: var(--space-2) 0.6rem;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
@@ -807,7 +717,7 @@ table.data tfoot th,
 table.data tfoot td {
   border-top: 1px solid var(--border-strong);
   border-bottom: none;
-  padding-top: 0.5rem;
+  padding-top: var(--space-2);
 }
 
 table.data tfoot td {
@@ -846,19 +756,11 @@ table.data tbody tr:hover {
   font-size: var(--fs-sm);
 }
 
-.news {
-  display: block;
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
-  max-width: 34ch;
-  white-space: normal;
-}
-
 /* ---------- Status-merker ---------- */
 
 .status {
   display: inline-block;
-  padding: 0.1rem 0.5rem;
+  padding: 0.1rem var(--space-2);
   border-radius: var(--radius-pill);
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -879,8 +781,8 @@ table.data tbody tr:hover {
 
 /* Utvidbare rader på /overganger: knapp + skjult detaljrad per bytte */
 .btn-expand {
-  width: 1.7rem;
-  height: 1.7rem;
+  width: 44px;
+  height: 44px;
   padding: 0;
   line-height: 1;
   font-size: 1rem;
@@ -902,7 +804,7 @@ table.data tbody tr:hover {
 }
 
 .milestone {
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--space-2);
   font-size: 0.85rem;
   color: var(--text-dim);
 }
@@ -910,7 +812,7 @@ table.data tbody tr:hover {
 /* Hva hvis-planleggeren på /overganger */
 .planner-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.8rem;
   margin-bottom: 0.6rem;
 }
@@ -931,7 +833,7 @@ table.data tbody tr:hover {
 
 .planner-grid select,
 .planner-grid input {
-  padding: 0.5rem 0.6rem;
+  padding: var(--space-2) 0.6rem;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--surface-2);
@@ -955,32 +857,17 @@ table.data tbody tr:hover {
   color: var(--text);
   cursor: pointer;
   font: inherit;
-  margin-bottom: 0.25rem;
+  margin-bottom: var(--space-1);
 }
 
 .planner-hits button:hover {
   background: var(--surface-3);
 }
 
-.rule-check {
-  list-style: none;
-  margin: 0.6rem 0 0;
-  padding: 0;
-  font-size: 0.9rem;
-}
-
-.rule-check li.ok {
-  color: var(--accent-text);
-}
-
-.rule-check li.brudd {
-  color: var(--negative);
-}
-
 .planner-save {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-2);
   align-items: center;
   margin-top: 0.8rem;
 }
@@ -1007,7 +894,7 @@ table.data tbody tr:hover {
 .scenario-head {
   display: flex;
   align-items: baseline;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .scenario-head .btn-delete {
@@ -1044,12 +931,6 @@ table.data tbody tr:hover {
   color: var(--warn-text);
 }
 
-.chance {
-  font-size: 0.75rem;
-  color: var(--text-dim);
-  margin-left: 0.25rem;
-}
-
 /* ---------- Kampliste (brief) ---------- */
 
 .fixture-list {
@@ -1062,7 +943,7 @@ table.data tbody tr:hover {
   display: flex;
   gap: var(--space-2);
   align-items: center;
-  padding: 0.25rem 0;
+  padding: var(--space-1) 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1071,7 +952,7 @@ table.data tbody tr:hover {
 }
 
 .fixture-time {
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-sm);
   min-width: 3.2rem;
   color: var(--text-dim);
@@ -1117,7 +998,7 @@ table.data tbody tr:hover {
 
 .shirt {
   display: block;
-  margin: 0 auto 0.25rem;
+  margin: 0 auto var(--space-1);
   width: 44px;
   height: 58px;
 }
@@ -1127,17 +1008,10 @@ table.data tbody tr:hover {
 .club-fallback--shirt { display: block; width: 40px; height: 40px; margin: 0 auto; }
 .chip-bench .shirt { width: 34px; height: 45px; }
 
-.match-team .club { gap: 0.5rem; }
-.match-team:last-of-type .club { flex-direction: row-reverse; }
+.match-team .club { gap: var(--space-2); }
+.match-score + .match-team .club { flex-direction: row-reverse; }
 
 /* ---------- FDR-matrise ---------- */
-
-.legend {
-  display: flex;
-  gap: 0.4rem;
-  flex-wrap: wrap;
-  margin: 0 0 0.75rem;
-}
 
 .fdr {
   display: inline-block;
@@ -1147,13 +1021,10 @@ table.data tbody tr:hover {
   border-radius: 5px;
   font-size: 0.75rem;
   font-weight: 700;
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--fdr-ink-light);
 }
 
-/* FPLs egne FDR-farger: 1/4/5 bærer hvit tekst, 2/3 er lyse og bærer lilla.
-   Unntak: FDR-4 er mørknet fra FPLs #ff1751 til #e6003c (4,7:1) fordi cellene
-   bærer 12 px-tekst, ikke bare farge (QA-funn 11, v1.12.1). */
 .fdr-2,
 .fdr-3 {
   color: var(--fdr-ink-dark);
@@ -1175,7 +1046,7 @@ table.data tbody tr:hover {
 }
 
 .fdr-cell .fdr + .fdr {
-  margin-left: 0.2rem;
+  margin-top: var(--space-1);
 }
 
 .hint {
@@ -1230,8 +1101,8 @@ table.data tbody tr:hover {
 /* ---------- Tomtilstander / feilsider ---------- */
 
 .empty-state {
-  text-align: center;
-  padding: var(--space-6) var(--space-4);
+  border-top: 3px solid var(--accent);
+  padding: var(--space-5) 0;
   max-width: 34rem;
   margin: 0 auto;
 }
@@ -1247,7 +1118,8 @@ table.data tbody tr:hover {
 }
 
 .empty-state h1 {
-  font-size: var(--fs-lg);
+  font-size: var(--fs-2xl);
+  line-height: 1.1;
   margin: var(--space-2) 0;
 }
 
@@ -1267,7 +1139,8 @@ table.data tbody tr:hover {
 
 .page-head h1 {
   margin: 0;
-  font-size: clamp(1.5rem, 4vw, 1.9rem);
+  font-size: var(--fs-2xl);
+  line-height: 1.12;
   font-weight: 800;
   letter-spacing: -0.025em;
 }
@@ -1275,7 +1148,7 @@ table.data tbody tr:hover {
 /* Ingressen leses, den fyller ikke. Uten et tak blir linjene over 150 tegn
    på brede skjermer, og øyet mister linjeskiftet. */
 .page-head p {
-  margin: 0.25rem 0 0;
+  margin: var(--space-1) 0 0;
   max-width: 78ch;
 }
 
@@ -1297,10 +1170,9 @@ table.data tbody tr:hover {
   flex-direction: column;
   gap: var(--space-1);
   font-family: var(--font-display);
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  font-size: var(--fs-sm);
   color: var(--text-dim);
+  max-width: 100%;
   font-weight: 600;
 }
 
@@ -1313,7 +1185,7 @@ table.data tbody tr:hover {
   padding: 0.45rem 0.65rem;
   font: inherit;
   font-size: var(--fs-base);
-  min-width: 9rem;
+  min-width: min(100%, 9rem);
 }
 
 .filters input:focus,
@@ -1372,8 +1244,8 @@ table.sortable th[aria-sort='ascending']::after {
 .stat-strip {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 1rem;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
 }
 
 .stat {
@@ -1397,8 +1269,6 @@ table.sortable th[aria-sort='ascending']::after {
 
 .stat-lbl {
   font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
   color: var(--text-dim);
   hyphens: none;
   overflow-wrap: normal; /* aldri «TOTALRANGE / RING» — brekk kun på mellomrom (QA-funn 9) */
@@ -1451,71 +1321,18 @@ table.sortable th[aria-sort='ascending']::after {
 
 .chip {
   position: relative;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow);
-  padding: 0.4rem 0.6rem;
-  min-width: 7.5rem;
-  text-align: center;
   display: flex;
   flex-direction: column;
-}
-
-/* Magenta er reservert kaptein, live og negative varsler. */
-.chip-captain {
-  border-color: transparent;
-  box-shadow: 0 0 0 2px var(--accent-2), var(--shadow);
-}
-
-.chip-name {
-  font-weight: 600;
-  font-size: var(--fs-sm);
-}
-
-.chip-meta {
-  font-size: var(--fs-xs);
-  color: var(--text-dim);
-}
-
-.cap {
-  display: inline-block;
-  background: var(--accent-2);
-  color: var(--accent-2-ink);
-  border-radius: 50%;
-  width: 1.1rem;
-  height: 1.1rem;
-  line-height: 1.1rem;
-  font-size: var(--fs-xs);
-  text-align: center;
-}
-
-.cap.vice {
-  background: var(--surface);
-  color: var(--accent-2-text);
-  border: 1px solid var(--accent-2);
-}
-
-.bench {
-  display: flex;
-  gap: 0.6rem;
   align-items: center;
-  flex-wrap: wrap;
-  margin-top: 0.75rem;
+  min-width: 0;
+  text-align: center;
+  line-height: 1.25;
 }
-
-.bench-label {
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--text-dim);
-  font-weight: 600;
-}
-
-.chip-bench {
-  opacity: 0.75;
-  min-width: 6.5rem;
-}
+.chip-name { font-weight: 700; }
+.chip-meta { font-size: var(--fs-xs); }
+.chip-bench { padding: var(--space-2); background: var(--surface); border-radius: var(--radius-sm); }
+.bench { display: grid; gap: var(--space-2); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.bench-title { margin-block: var(--space-3) var(--space-2); font-size: var(--fs-base); }
 
 .rank-graph {
   width: 100%;
@@ -1527,7 +1344,7 @@ table.sortable th[aria-sort='ascending']::after {
    SVG-en: preserveAspectRatio="none" ville strukket den. */
 .graph-wrap {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .graph-main {
@@ -1545,6 +1362,7 @@ table.sortable th[aria-sort='ascending']::after {
 
 .graph-x {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   margin-top: 0.15rem;
 }
@@ -1565,13 +1383,6 @@ table.sortable th[aria-sort='ascending']::after {
   margin-bottom: 0.6rem;
 }
 
-.reasons {
-  margin: 0.2rem 0 0;
-  padding-left: 1.1rem;
-  font-size: var(--fs-sm);
-  color: var(--text-dim);
-}
-
 .transfer-block {
   border-top: 1px solid var(--border);
   padding-top: 0.6rem;
@@ -1584,28 +1395,24 @@ table.sortable th[aria-sort='ascending']::after {
   margin-top: 0;
 }
 
-.transfer-out {
-  margin: 0;
-}
-
 /* ---------- Miniliga (/liga) ---------- */
 
-.row-me td {
+.row-me > :is(td, th) {
   background: var(--accent-soft);
 }
 
 /* Kantstripe gjør egen rad synlig også når man scroller vannrett. */
-.row-me td:first-child {
+.row-me > :is(td, th):first-child {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
 /* Valgt rival på /liga — samme mønster som .row-me, men rosa: det er
    raden differensialpanelet under tabellen faktisk viser. */
-.row-rival td {
+.row-rival > :is(td, th) {
   background: var(--surface-2);
 }
 
-.row-rival td:first-child {
+.row-rival > :is(td, th):first-child {
   box-shadow: inset 3px 0 0 var(--accent-2);
 }
 
@@ -1648,8 +1455,6 @@ tr[data-href] {
   font-family: var(--font-display);
   font-size: 0.75rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
   color: var(--text-dim);
   margin: 0 0 var(--space-2);
 }
@@ -1670,7 +1475,7 @@ tr[data-href] {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 0.5rem 0.75rem;
+  padding: var(--space-2) var(--space-3);
 }
 
 .match-team {
@@ -1680,7 +1485,7 @@ tr[data-href] {
   letter-spacing: 0.02em;
 }
 
-.match-team:last-of-type {
+.match-score + .match-team {
   text-align: right;
 }
 
@@ -1697,8 +1502,6 @@ tr[data-href] {
   grid-column: 1 / -1;
   justify-self: center;
   font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   color: var(--text-dim);
 }
 
@@ -1715,8 +1518,6 @@ tr[data-href] {
   display: block;
   margin-bottom: var(--space-1);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--text-dim);
 }
 
@@ -1854,7 +1655,7 @@ tr[data-href] {
   border: 0;
   color: var(--accent-ink);
   border-radius: var(--radius-sm);
-  padding: 0.5rem 1rem;
+  padding: var(--space-2) var(--space-4);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
@@ -1868,8 +1669,9 @@ tr[data-href] {
 }
 
 .btn-accent:disabled {
-  opacity: 0.6;
-  cursor: wait;
+  background: var(--surface-3);
+  color: var(--text-dim);
+  cursor: not-allowed;
 }
 
 .ai-result {
@@ -1914,8 +1716,8 @@ footer .credit {
 }
 
 footer .version {
-  margin: 0.25rem 0 0;
-  font-family: var(--font-mono);
+  margin: var(--space-1) 0 0;
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-sm);
 }
 
@@ -1925,20 +1727,6 @@ footer .version {
   .shirt {
     width: 40px;
     height: 53px;
-  }
-
-  /* Topbaren er nå én scrollbar linje på ~48 px og kan trygt være sticky. */
-  .topbar nav a {
-    padding: 0.3rem 0.6rem;
-    font-size: var(--fs-base);
-  }
-
-  /* Fiks 1 (v1.13.2): «FPLdashboard» + temabryteren spiste 217 px av 390, så
-     nav-en satt igjen med 173 px av de 596 den trenger — 1–2 lenker synlige.
-     Ordmerket kortes til «FPL» på mobil; lenketeksten er fortsatt «FPL», så
-     det tilgjengelige navnet følger det synlige. */
-  .wordmark span {
-    display: none;
   }
 
   /* Fiks 3 (v1.13.2): «Lagnavn Managernavn» på én linje gjorde «Lag»-kolonna
@@ -1960,56 +1748,18 @@ footer .version {
      står klemt mot kortkanten — pila har fortsatt klaring. */
   table.data th.rang,
   table.data td.rang {
-    padding-right: 1.5rem;
-  }
-
-  main {
-    padding: var(--space-4) 0.9rem var(--space-6);
-  }
-
-  footer {
-    padding: var(--space-4) 0.9rem var(--space-5);
-  }
-
-  .hero {
-    padding: var(--space-5) var(--space-3);
+    padding-right: var(--space-5);
   }
 
   /* QA-funn 9 (v1.12.1): tre ~103 px-fliser brakk «3 345 863» og
      «TOTALRANGERING». To i bredden (136 px+), en odde siste tar hele raden. */
   .stat-strip {
-    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
     gap: var(--space-2);
   }
 
   .stat-strip > .stat:last-child:nth-child(odd) {
     grid-column: 1 / -1;
-  }
-
-  /* QA-funn 4 (v1.12.1): 4 × 7.5rem + gap = 509 px i en ~330 px bred bane,
-     så 3-4-3 brakk til 2+1 / 2+2 / 2+1. Kortene deler raden likt (5-x-x gir
-     ~66 px), navn og meta får ellipse. Benken (.bench) beholder wrap. */
-  .pitch-row {
-    flex-wrap: nowrap;
-    gap: 0.35rem;
-  }
-
-  .pitch-row .chip {
-    min-width: 0;
-    flex: 1 1 0;
-    max-width: 7.5rem;
-    padding: 0.35rem 0.25rem;
-  }
-
-  .pitch-row .chip-name,
-  .pitch-row .chip-meta {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .pitch-row .chip-name {
-    font-size: var(--fs-xs);
   }
 
   /* Tabellene får hele bredden på små skjermer — de scroller uansett. */
@@ -2020,23 +1770,11 @@ footer .version {
 
   .filters input,
   .filters select {
-    min-width: 7.5rem;
+    min-width: 0;
   }
 
   .filters label {
     flex: 1 1 7.5rem;
-  }
-
-  /* FDR-matrisen: fullnavnet tar plassen fra GW-kolonnene på små skjermer.
-     Det skjules visuelt (men leses fortsatt av skjermlesere) og cellene
-     strammes inn, slik at flest mulig runder er synlige uten sidescroll. */
-  .fdr-table .team-name-full {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   .fdr-table th,
@@ -2050,7 +1788,7 @@ footer .version {
      «manual», ikke «auto»: automatisk orddeling delte norske ord på uventede
      steder. Nødbrekk skjer fortsatt via overflow-wrap, bare uten bindestrek. */
   body {
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
     hyphens: manual;
   }
 }
@@ -2073,9 +1811,9 @@ footer .version {
 .rival-form {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   flex-wrap: wrap;
-  margin: 0.35rem 0 0.75rem;
+  margin: 0.35rem 0 var(--space-3);
 }
 
 .rival-form select {
@@ -2098,7 +1836,7 @@ footer .version {
 .shared-players {
   list-style: none;
   padding: 0;
-  margin: 0.25rem 0 0;
+  margin: var(--space-1) 0 0;
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem 1.1rem;
@@ -2119,7 +1857,7 @@ footer .version {
 .graph-legend {
   list-style: none;
   padding: 0;
-  margin: 0.5rem 0 0;
+  margin: var(--space-2) 0 0;
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem 1.1rem;
@@ -2141,27 +1879,6 @@ footer .version {
 
 /* ---- v1.8.0: spiller-pakka -------------------------------------------- */
 
-/* Hopplenker: /spillere er ett langt scroll-dokument med tre seksjoner. */
-.jump-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 0.9rem;
-  margin-top: 0.6rem;
-  font-size: var(--fs-sm);
-}
-
-.jump-nav a {
-  color: var(--text-dim);
-  text-decoration: none;
-  border-bottom: 1px solid var(--border-strong);
-  padding-bottom: 1px;
-}
-
-.jump-nav a:hover,
-.jump-nav a:focus-visible {
-  color: var(--text);
-  border-bottom-color: var(--accent);
-}
 
 /* Spillernavn: lavmælt tekstlenke. Fylt grønn knapp er for ekte handlinger. */
 .navn-lenke {
@@ -2184,15 +1901,6 @@ footer .version {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
   border-radius: 2px;
-}
-
-/* Duell-linja over spillertabellen. */
-.duell-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.9rem;
-  margin-bottom: 0.7rem;
 }
 
 .duell-velg {
@@ -2238,7 +1946,7 @@ footer .version {
   width: 1px;
   height: 1px;
   margin: 0;
-  opacity: 0;
+  clip-path: inset(50%);
 }
 
 .terskel-segmenter span {
@@ -2291,7 +1999,7 @@ footer .version {
   border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: var(--shadow);
-  padding: 1rem 1.1rem 1.2rem;
+  padding: var(--space-4) 1.1rem 1.2rem;
 }
 
 .modal-head {
@@ -2310,11 +2018,12 @@ footer .version {
   flex: none;
   line-height: 1;
   font-size: 1.3rem;
-  padding: 0.15rem 0.5rem;
+  padding: 0.15rem var(--space-2);
 }
 
 body.modal-apen {
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: hidden;
 }
 
 /* Innholdet i kortet */
@@ -2326,18 +2035,13 @@ body.modal-apen {
 }
 
 .kort-topp p {
-  margin: 0 0 0.25rem;
-}
-
-.kort-navn {
-  font-weight: 700;
-  font-size: var(--fs-lg);
+  margin: 0 0 var(--space-1);
 }
 
 .kort-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(5.2rem, 1fr));
-  gap: 0.5rem;
+  gap: var(--space-2);
   margin: 0.9rem 0 0.2rem;
 }
 
@@ -2345,7 +2049,7 @@ body.modal-apen {
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
-  padding: 0.4rem 0.5rem;
+  padding: 0.4rem var(--space-2);
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-2);
@@ -2405,7 +2109,7 @@ body.modal-apen {
   display: inline-block;
   background: none;
   border: 0;
-  padding: 0.5rem 1rem;
+  padding: var(--space-2) var(--space-4);
   font: inherit;
   color: var(--text-dim);
   cursor: pointer;
@@ -2418,11 +2122,6 @@ body.modal-apen {
   text-decoration: underline;
 }
 
-/* Delt .btn-accent-blokk bruker «wait» — riktig for AI-knappen, feil her:
-   duell-knappen venter ikke, den mangler to valgte spillere. */
-.duell-bar .btn-accent:disabled {
-  cursor: not-allowed;
-}
 
 /* Låst boks når duellen allerede har to spillere — markøren sier det samme
    som den nedtonede boksen. */
@@ -2455,7 +2154,7 @@ body.modal-apen {
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  padding: 0.5rem 0.9rem;
+  padding: var(--space-2) 0.9rem;
   font: inherit;
   font-weight: 600;
   color: var(--text-dim);
@@ -2496,7 +2195,7 @@ body.modal-apen {
 }
 
 .dodball-klubb {
-  margin-bottom: 0.5rem;
+  margin-bottom: var(--space-2);
 }
 
 .dodball-roller {
@@ -2504,9 +2203,7 @@ body.modal-apen {
 }
 
 .dodball-rolle {
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: var(--fs-sm);
   color: var(--dim-strong);
 }
 
@@ -2574,7 +2271,7 @@ body.modal-apen {
 }
 
 .modal table.data td {
-  padding: 0.3rem 0.5rem;
+  padding: 0.3rem var(--space-2);
 }
 
 /* Litt mer luft rundt fanene og tydeligere seksjonstitler paa /spillere. */
@@ -2594,9 +2291,7 @@ body.modal-apen {
   font-size: var(--fs-xl);
 }
 
-#tabell .duell-bar {
-  margin-bottom: var(--space-4);
-}/* Duellen på mobil: tabellen var bredere enn kortet, så spiller 2 lå
+/* Duellen på mobil: tabellen var bredere enn kortet, så spiller 2 lå
    utenfor og måtte dras fram sidelengs (QA-funn, økt 51). Fast
    tabellbredde med ombrekking lar de tre kolonnene dele plassen. */
 @media (max-width: 640px) {
@@ -2609,10 +2304,798 @@ body.modal-apen {
   .duell-panel .duell-hode {
     flex-direction: column;
     align-items: flex-start;
-    gap: 0.25rem;
+    gap: var(--space-1);
   }
 
   .duell-panel .duell-hode-navn {
     font-size: var(--fs-base);
+  }
+}
+
+/* Delt rytme for handlinger, tilstander og kilder. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.action, .secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+
+.secondary, .empty-state:has(.action) .btn-link {
+  background: transparent;
+  color: var(--accent-text);
+  border-color: var(--border-strong);
+}
+
+.action:hover, .secondary:hover { text-underline-offset: 0.2em; text-decoration: underline; }
+.action:active, .secondary:active { box-shadow: inset 0 0 0 2px currentColor; }
+.action:disabled, .secondary:disabled {
+  background: var(--surface-2);
+  color: var(--text-dim);
+  border-color: var(--border-strong);
+  cursor: not-allowed;
+}
+.filters :is(input, select, button), .btn-link, .btn-accent, .btn-quiet {
+  min-height: 44px;
+  max-width: 100%;
+  font-size: 1rem;
+}
+input[aria-invalid="true"], select[aria-invalid="true"] {
+  border-color: var(--negative);
+  box-shadow: inset 0 0 0 1px var(--negative);
+}
+.sources, details.hero-links {
+  font-size: var(--fs-sm);
+  max-width: 70ch;
+  color: var(--text-dim);
+}
+.sources summary, .hero-links summary, .hint-details summary {
+  min-height: 44px;
+  padding-block: 0.7rem;
+  cursor: pointer;
+  font-weight: 650;
+}
+.sources summary, .hero-links summary { color: var(--accent-text); }
+.sources summary:hover, .hero-links summary:hover { text-decoration: underline; }
+.sources ul { margin: 0; list-style: none; padding: 0; }
+.sources li { padding-block: var(--space-2); border-top: 1px solid var(--border); }
+.sources li strong { display: block; color: var(--text); }
+.source-warning { color: var(--warn-text); background: var(--warn-bg); }
+p.source-warning { padding: var(--space-3); border-inline-start: 3px solid var(--warn-border); }
+.table-scroll :focus-visible { outline-offset: -2px; }
+.table-scroll table.data th[scope=row] {
+  font-size: inherit;
+  color: var(--text);
+  font-weight: 650;
+  border-bottom: 1px solid var(--border);
+}
+table.data tbody tr:last-child th[scope=row] { border-bottom: none; }
+table.data tr:focus-within { background: var(--surface-2); }
+table.data tr.row-me:is(:hover, :focus-within) { background: var(--accent-soft); }
+
+/* Oversikt. Vis neste avgjørelse sammen med én faktisk kamp. */
+.deadline-line {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  padding-block: 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.deadline-line .symbol { flex-shrink: 0; }
+.deadline-line time { color: var(--text-dim); margin-inline-start: 0.5rem; }
+.countdown {
+  margin-left: auto;
+  text-align: end;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--warn-text);
+}
+.countdown:empty { display: none; }
+.round-lead, .home-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+}
+.round-lead {
+  container: round / inline-size;
+  padding-top: var(--space-6);
+  align-items: center;
+}
+.round-decision:only-child { grid-column: 1 / -1; max-width: 62ch; }
+.round-decision h1 {
+  margin: 0;
+  font-size: var(--fs-hero);
+  text-wrap: balance;
+  line-height: 1.03;
+  font-weight: 850;
+  letter-spacing: -0.04em;
+}
+.round-decision p { margin: 0.875rem 0 0; max-width: 50ch; }
+.round-decision p:not(.dim) { font-size: 1.125rem; }
+.match-window h2 { margin: 0 0 var(--space-3); font-size: var(--fs-lg); }
+.match-line, .match-pitch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.match-pitch {
+  position: relative;
+  isolation: isolate;
+  background: repeating-linear-gradient(90deg, var(--pitch-stripe-a) 0 12.5%, var(--pitch-stripe-b) 12.5% 25%);
+  color: var(--hero-text);
+  padding: var(--space-5) var(--space-3);
+  border-radius: var(--radius);
+  font-weight: 700;
+}
+.match-pitch::before, .match-pitch::after {
+  content: "";
+  position: absolute;
+  border: 2px solid var(--pitch-line);
+  inset: 0.5rem;
+  z-index: -1;
+}
+.match-pitch::after {
+  inset: 50% auto auto 50%;
+  transform: translate(-50%,-50%);
+  width: min(7rem, 37%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.match-pitch .shirt { width: 60px; height: 79px; }
+.match-pitch strong { font-size: var(--fs-xl); font-weight: 850; }
+.match-pitch small { color: var(--hero-dim); }
+.match-line {
+  padding-block: var(--space-2);
+  font-size: var(--fs-sm);
+  border-bottom: 1px solid var(--border);
+}
+.match-line small, .match-pitch small { display: block; font-size: var(--fs-sm); }
+.match-line small { color: var(--text-dim); }
+.home-section { margin-top: var(--space-6); border-top: 2px solid var(--border-strong); }
+.home-section h2 { font-size: var(--fs-xl); letter-spacing: -0.025em; margin-block: var(--space-4); }
+.home-section h3 { font-size: var(--fs-lg); margin-block: var(--space-3) 0; }
+.home-section .hint { margin-block: var(--space-1) var(--space-3); }
+.home-section .stat-strip { max-width: 32rem; }
+.alert-player {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+.alert-player .status { margin-inline-start: auto; }
+.alert-player > div { width: 100%; }
+.alert-player a, .trend a { display: inline-flex; min-height: 44px; align-items: center; font-weight: 700; }
+table.trend th[scope=row] { white-space: normal; padding: 0; }
+table.trend th[scope=row] .dim { display: inline-block; margin-inline: var(--space-2); }
+table.trend td { vertical-align: middle; }
+table.fdr-table { border-collapse: separate; border-spacing: 0; }
+table.fdr-table th:not(:first-child, .num) { text-align: center; }
+table.fdr-table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg);
+  border-inline-end: 1px solid var(--border);
+  min-width: min(6rem, 30vw);
+  max-width: min(17rem, 36vw);
+  white-space: normal;
+}
+table.fdr-table td { vertical-align: middle; }
+.fdr-team .team-name-full { display: block; font-size: var(--fs-sm); color: var(--text-dim); }
+.fdr-cell .fdr { display: block; font-size: var(--fs-sm); padding-block: var(--space-2); }
+@media (max-width: 54rem) {
+  .round-lead, .home-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+  }
+  .round-lead { padding-top: var(--space-5); }
+  .round-decision h1 { font-size: var(--fs-2xl); }
+  .round-decision p:not(.dim) { font-size: var(--fs-md); }
+  .deadline-line time { display: block; margin: 0; font-size: var(--fs-sm); }
+  .deadline-line { gap: var(--space-2); flex-wrap: wrap; }
+  .deadline-line > div:first-of-type { flex: 1 1 min(100% - 30px, 12rem); }
+  .match-pitch { font-size: var(--fs-sm); }
+  .match-pitch strong { font-size: 1.25rem; }
+  .match-pitch .shirt { width: 44px; height: 58px; }
+  .home-section { margin-top: var(--space-5); }
+  .fdr-team .club { flex-wrap: wrap; white-space: normal; }
+  .actions > * { flex: 1 1 auto; }
+}
+
+/* Høy tekstgrad får kampdatoen under lagene. */
+@container round (width < 19rem) {
+  .match-line, .match-pitch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .match-line > div:nth-child(2), .match-pitch > div:nth-child(2) {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+  .match-pitch::after { display: none; }
+  .match-pitch, .match-line { gap: var(--space-2); }
+  .match-line .club { flex-wrap: wrap; white-space: normal; }
+}
+
+/* Mitt lag. Faste posisjonsgrupper på banen, valgfri liste med samme data. */
+.squad { display: grid; gap: var(--space-4); margin-bottom: var(--space-5); }
+.squad-summary, .lineup { min-width: 0; }
+.squad h2 { margin: 0; line-height: 1.1; font-size: var(--fs-xl); }
+.squad-summary > p { max-width: 56ch; margin-block: var(--space-2); }
+.lineup-tools, .list-switch { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.lineup-tools { justify-content: space-between; }
+.list-switch { min-height: 44px; cursor: pointer; color: var(--accent-text); font-weight: 700; }
+.list-switch input { accent-color: var(--accent-text); width: 1.25rem; height: 1.25rem; }
+.lineup .pitch { color: var(--hero-text); padding-block: var(--space-4); }
+.lineup .pitch-row { flex-wrap: nowrap; gap: var(--space-2); }
+.lineup .pitch-row .chip { flex: 1 1 0; max-width: 9rem; }
+.lineup .pitch .chip-meta { color: var(--hero-dim); }
+.lineup .chip-name { overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.lineup .chip-meta { margin-top: 0.2rem; }
+.lineup .pitch-role, .lineup .risk {
+  max-width: 100%;
+  padding: 0.18rem 0.35rem;
+  margin-top: var(--space-1);
+  font-size: var(--fs-xs);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: var(--radius-sm);
+}
+.lineup .chip-captain .pitch-role { background: var(--accent); color: var(--accent-ink); }
+.lineup .risk { background: var(--warn-bg); color: var(--warn-text); }
+.lineup:has(#lineup-list:checked) .pitch-row { flex-direction: column; }
+.lineup:has(#lineup-list:checked) .bench { grid-template-columns: 1fr; }
+.lineup:has(#lineup-list:checked) .pitch { gap: var(--space-2); }
+.lineup:has(#lineup-list:checked) .chip {
+  display: grid;
+  max-width: none;
+  text-align: left;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  column-gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-2);
+}
+.lineup:has(#lineup-list:checked) .chip .shirt { grid-row: 1 / span 4; width: 2rem; height: 2.65rem; }
+.lineup:has(#lineup-list:checked) .chip > :not(.shirt) { grid-column: 2; }
+@media (min-width: 54rem) {
+  .squad { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--space-5); }
+  .squad-summary { padding-top: var(--space-6); }
+}
+@media (max-width: 34rem) {
+  .lineup .pitch-row { gap: var(--space-1); }
+  .lineup .chip-name { font-size: var(--fs-xs); }
+  .lineup .pitch-row .shirt { width: 32px; height: 42px; }
+  .lineup .bench { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 22rem) {
+  .lineup .pitch-row { flex-direction: column; align-items: center; }
+  .lineup:not(:has(#lineup-list:checked)) .chip { max-width: 100%; flex: auto; }
+  .lineup:not(:has(#lineup-list:checked)) .pitch-row .chip { width: 100%; }
+  .lineup:not(:has(#lineup-list:checked)) .chip { flex-direction: row; flex-wrap: wrap; gap: var(--space-1); }
+  .lineup:not(:has(#lineup-list:checked)) .chip .shirt { margin: 0; }
+}
+#anbefalinger .grid { gap: var(--space-5); }
+#anbefalinger .grid > section { min-width: 0; }
+.captain-order li, .transfer-block { border-top: none; margin-top: 0; padding-block: var(--space-3); border-bottom: 1px solid var(--border); }
+.captain-order li::marker { color: var(--accent-text); font-weight: 750; }
+.captain-order p, .transfer-block p { margin-block: var(--space-1); }
+.candidate-list { margin: 0; padding: 0; list-style: none; }
+.candidate-list a { display: block; padding-block: var(--space-2); }
+.candidate-list .dim { display: block; }
+#chip-planlegger, #anbefalinger { margin-bottom: var(--space-5); }
+#ai-advice-box > p { max-width: 60ch; }
+
+/* Overganger. Samme sammenstillingsform før og etter lagring. */
+.page-head .actions a, .calendar-options > a, .lagsjekk-liste a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 700;
+}
+#planlegger { border-top: 3px solid var(--accent-text); }
+#planlegger p, #scenarier p, #evaluer p { max-width: 72ch; }
+#planner-root { margin-top: var(--space-3); }
+#planner-root input, #planner-root select, .alt-sok, .planner-hits button, .scenario-head .btn-delete {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  font-size: var(--fs-base);
+}
+.planner-grid label, .planner-save label { min-width: 0; font-weight: 650; }
+.planner-save { align-items: end; }
+.planner-save input { display: block; }
+.planner-save label:has(#planner-name) { flex: 1 1 12rem; max-width: 24rem; }
+#planner-name { width: 100%; }
+#planner-compare { padding-block: var(--space-2); }
+#planner-compare h3 { margin-block: var(--space-1); }
+#planner-compare ul { padding: var(--space-3) var(--space-5); }
+#planner-compare .compare { table-layout: fixed; }
+#planner-compare .compare :is(th, td) { white-space: normal; overflow-wrap: anywhere; padding-inline: var(--space-1); }
+#planner-compare .compare tr > :first-child { width: 38%; }
+.save-confirmation { padding: var(--space-3); border-inline-start: 3px solid var(--accent-text); font-weight: 650; overflow-wrap: anywhere; }
+.calendar-options code { overflow-wrap: anywhere; white-space: normal; }
+@media (min-height: 36rem) {
+  .round-expiry { position: sticky; top: 0; z-index: 5; }
+  html:has(.round-expiry:not([hidden])) { scroll-padding-block-start: 8rem; }
+}
+.exchange {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-4) var(--space-2);
+  padding-block: var(--space-3);
+  border-block: 1px solid var(--border);
+  margin-block: var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+.exchange > div { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.exchange dt { flex: 1; color: var(--text-dim); font-size: var(--fs-sm); }
+.exchange dd { margin: 0; }
+.exchange dd:not(.dim) { font-size: var(--fs-lg); font-weight: 800; }
+.scenario-head { flex-wrap: wrap; }
+.scenario-head h3 { min-width: 0; overflow-wrap: anywhere; }
+.scenario:target { padding-inline: var(--space-3); background: var(--accent-soft); }
+.scenario [role=status]:empty { margin-block: 0; }
+.scenario h4 { margin-bottom: 0; }
+#evaluer .stat-strip { max-width: none; }
+#evaluer .table-scroll, #marked .table-scroll { min-width: 0; }
+#marked .grid > * { min-width: 0; }
+#evaluer .card, #marked .card { margin-block: var(--space-4); }
+#evaluer .row-detail > td { white-space: normal; }
+.alt-sok {
+  background: var(--surface);
+  color: var(--text);
+  padding-inline: var(--space-3);
+  font: inherit;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.alt-resultater li { padding-block: var(--space-2); }
+@media (max-width: 44rem) {
+  #evaluer .row-detail > td > * { max-width: calc(100vi - 7rem); }
+  #evaluer .stat-strip, .squad + .stat-strip { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
+}
+
+/* Rundebrief og nyheter */
+.lagsjekk-liste > li { padding-block: var(--space-3); border-top: 1px solid var(--border); }
+.lagsjekk-liste .dim { display: block; }
+.lagsjekk-liste a { margin-right: var(--space-3); }
+.brief-fixtures .fixture-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); padding-block: var(--space-3); }
+.brief-fixtures .club { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.brief-fixtures .club-name { letter-spacing: normal; }
+.news-stream .news-list li { padding-block: var(--space-5); gap: var(--space-2); }
+.news-stream .news-list a {
+  font-size: var(--fs-xl);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  min-height: 44px;
+  text-decoration: underline;
+  text-decoration-thickness: .06em;
+  text-underline-offset: .16em;
+  overflow-wrap: anywhere;
+}
+.news-stream .news-list a:hover,
+.news-stream .news-list a:focus-visible { text-decoration-thickness: .12em; }
+.news-stream .news-lead { margin-top: var(--space-2); max-width: 65ch; }
+.news-meta { color: var(--text-dim); font-size: var(--fs-sm); }
+.news-meta strong { display: block; color: var(--text); }
+@media (min-width: 54rem) {
+  .news-stream .news-list li { display: grid; grid-template-columns: 15rem minmax(0, 1fr); }
+  .news-stream .news-list a { max-width: 44ch; }
+}
+@media (max-width: 24rem) {
+  .brief-fixtures .fixture-row { grid-template-columns: auto minmax(0, 1fr); }
+  .brief-fixtures .fixture-time { grid-row: 1 / span 3; }
+  .brief-fixtures .fixture-row > :not(.fixture-time) { grid-column: 2; }
+}
+
+/* Live, Liga og Innsikt */
+.round-head h1 span { color: var(--text-dim); }
+.round-status { display: flex; align-items: center; gap: var(--space-2); }
+.round-status .pulse { margin: 0; flex: 0 0 auto; }
+
+.round-score {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: var(--space-3) var(--space-5);
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-block-start: 3px solid var(--accent-text);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.round-score-main > span:first-child, .round-score dt { color: var(--text-dim); }
+.round-score-main > strong, .round-score-main > .stat-val {
+  display: block;
+  font-size: 2.375rem;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.035em;
+  line-height: 1.12;
+}
+.round-score-compare { margin: 0; }
+.round-score-compare > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  border-block-end: 1px solid var(--border);
+  padding-block: var(--space-2);
+}
+.round-score-compare dd { margin: 0; font-weight: 750; font-variant-numeric: tabular-nums; }
+.round-score > p { grid-column: 1 / -1; margin: 0; }
+.round-count { font-size: var(--fs-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.round-live-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-5); }
+.round-live-layout > section { min-width: 0; }
+#live-matches .match { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+#live-matches .match-team .club { flex-wrap: wrap; white-space: normal; }
+#live-matches .match-team .club-name { overflow-wrap: anywhere; }
+#live-matches .match-score { padding-inline: 0; }
+#live-matches .bps-name { overflow-wrap: anywhere; }
+table.data.round-player-table { table-layout: fixed; white-space: normal; overflow-wrap: anywhere; }
+.round-player-table thead th:first-child { width: 32%; }
+.round-player-table :is(th, td) { vertical-align: top; }
+#live-players { min-width: 18rem; }
+#live-players :is(th, td) { padding-inline: clamp(.15rem, 1vw, .5rem); }
+#live-players .num { white-space: normal; }
+#live-players th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+#live-players thead th:first-child { width: min(32%, 34vw, 100% - 200px); }
+#live-player-scroll { overflow-x: auto; scroll-padding-inline-start: 34vw; }
+.round-player-table td:nth-child(4) > span { display: block; font-size: var(--fs-sm); }
+.live-why {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  min-height: 44px;
+  max-width: 100%;
+  padding: var(--space-1) 0;
+  text-align: left;
+  font: inherit;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  cursor: pointer;
+}
+.live-why .club { display: flex; max-width: 100%; white-space: normal; }
+.live-why strong { text-decoration: underline; text-underline-offset: .18em; }
+.live-why strong::after {
+  content: '';
+  display: inline-block;
+  width: .36em;
+  height: .36em;
+  margin-inline: .4em .14em;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-.16em) rotate(45deg);
+}
+.live-why[aria-expanded="true"] strong::after { transform: rotate(225deg); }
+.live-why:hover strong,
+.live-why[aria-expanded="true"] strong { color: var(--accent-text); }
+.live-player-role { display: block; font-size: var(--fs-sm); color: var(--text-dim); font-weight: 500; }
+.live-explanation { background: var(--surface-2); }
+#live-players .live-explanation td { padding: var(--space-3); }
+.live-explanation p { margin-block: 0 var(--space-2); }
+.live-calculation { font-weight: 750; }
+.live-breakdown { padding-inline-start: 1rem; margin-block: var(--space-2); font-weight: 450; font-size: var(--fs-sm); }
+.live-breakdown > li + li { margin-block-start: var(--space-2); }
+.round-links { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.round-links a { display: flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+.round-links a[aria-current] { text-decoration-thickness: 3px; font-weight: 750; }
+.round-insight-lead h2 { margin-block-start: 0; }
+.round-insight-lead p:last-child { margin-block-end: 0; }
+.round-insight-lead .round-links { display: flex; }
+.round-graph-me { background: var(--accent-text); }
+.round-graph-rival { background: var(--text); }
+.round-graph-other { background: var(--text-dim); }
+#rival-form { align-items: center; overflow-wrap: anywhere; }
+#rival-form select { min-width: 0; max-width: 100%; min-height: 44px; }
+.home-section .rival-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 50rem; }
+.rival-stats .stat { min-width: 0; overflow-wrap: anywhere; }
+.rival-stats .stat-lbl { overflow-wrap: anywhere; }
+.rival-captain-points { font-variant-numeric: tabular-nums; }
+#ligatabell a { min-height: 44px; display: inline-flex; align-items: center; }
+#rival, #benk, #kapteinsfasit, #flaks, #rundens-xi { scroll-margin-block-start: var(--space-5); }
+
+@media (max-width: 54rem) {
+  .round-live-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (max-width: 35rem) {
+  .round-score { grid-template-columns: minmax(0, 1fr); }
+  .home-section .rival-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rival-stats .stat { padding-inline: clamp(.5rem, 2.5vw, .75rem); }
+  .rival-stats .stat-val { font-size: min(var(--fs-xl), calc(.8rem + 2.5vw)); }
+}
+
+
+
+.live-sort {
+  min-width: 44px;
+  font: inherit;
+  color: inherit;
+  min-height: 44px;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  padding-inline: 3px;
+  text-align: inherit;
+}
+#live-players th[aria-sort]::after { content: none; }
+#live-players th[aria-sort="descending"] .live-sort::after { content: ' ↓' / ''; }
+#live-players th[aria-sort="ascending"] .live-sort::after { content: ' ↑' / ''; }
+#rival-form .btn-accent { min-height: 44px; }
+.round-links a { text-decoration: underline; text-underline-offset: .22em; }
+
+/* Spillersøk. Første lesebredde: spiller, pris, sesongpoeng og status. */
+.players-head .fane-rad { margin-top: var(--space-3); }
+.players-head .fane-knapp { min-height: 44px; padding-inline: var(--space-2); }
+.player-filters { margin-bottom: var(--space-4); }
+#filter-count { display: block; padding-block-start: var(--space-2); font-size: var(--fs-sm); }
+.player-search label { display: block; font-weight: 650; margin-bottom: var(--space-1); }
+.player-search > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-width: 34rem;
+}
+.player-search input {
+  flex: 1 1 9rem;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  padding: 0.5em var(--space-3);
+  font: inherit;
+}
+.player-search button, .player-filter-active button {
+  min-height: 44px;
+  padding: 0.35em var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+.player-filters .filters { margin: var(--space-3) 0 0; }
+.player-filters .filters label { flex: 1 1 8rem; }
+.player-filters .filters :is(select, input) { width: 100%; min-height: 44px; }
+.player-filter-active { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.player-filter-active:not(:empty) { margin-top: var(--space-2); }
+.player-filter-active button { max-inline-size: 100%; overflow-wrap: anywhere; }
+
+.player-compare {
+  display: grid;
+  gap: var(--space-2) var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  align-items: center;
+  padding-block: var(--space-3);
+  border-block: 1px solid var(--border);
+  margin-bottom: var(--space-4);
+}
+.player-compare > div:first-child { display: flex; align-items: baseline; gap: 0 var(--space-3); flex-wrap: wrap; }
+.player-compare h2 { font-size: var(--fs-lg); margin: 0; }
+.player-compare p { margin-block: var(--space-1); }
+.player-compare-slots {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.player-compare:not(:has([data-remove-player])) :is(.player-compare-slots, #duell-start) { display: none; }
+.player-compare-slots li {
+  min-height: 44px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-2);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.player-compare-slots button { min-height: 44px; max-width: 100%; white-space: normal; }
+.player-compare-slots .btn-quiet { padding-inline: var(--space-1); color: var(--accent-text); }
+.player-compare .duell-panel { grid-column: 1 / -1; width: 100%; min-width: 0; margin: 0; }
+.player-compare .duell-panel h3 { margin-top: 0; width: fit-content; }
+.duell-panel table.data :is(th, td) { overflow-wrap: anywhere; }
+
+.player-table-head:has(+ .player-table-scroll:not(.table-fade-right)) .player-scroll-hint { visibility: hidden; }
+.player-table-head:has(+ .player-table-scroll[hidden]),
+.player-compare:has(#duell-slots:empty):has(~ .player-table-scroll[hidden]) { display: none; }
+.player-table-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.player-table-scroll {
+  --identity: min(32vw, 14rem);
+  container: players / inline-size;
+  scroll-padding-inline-start: calc(var(--identity) + .7rem);
+  background: var(--surface);
+  border-block: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  max-height: min(65dvh, 42rem);
+}
+#players-table { border-collapse: separate; border-spacing: 0; }
+#players-table :is(th, td) { padding: 0.2rem 0.35rem; }
+#players-table thead th { padding-block: 0; }
+#players-table th[data-column]:last-child { min-width: min(8.5rem, 49cqw); }
+#players-table :is(th, td):nth-child(4) { min-width: min(4.6rem, 46cqw); white-space: normal; overflow-wrap: anywhere; }
+#players-table .player-sort {
+  width: max-content;
+  min-width: 44px;
+  max-width: max(44px, 49cqw - .7rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  min-height: 44px;
+  padding: 0.15em 4px;
+  font: inherit;
+}
+@media (max-width: 24rem) {
+  #players-table :is(th, td):nth-child(-n+4) { padding-inline: clamp(.125rem, 5vw - 14px, .35rem); }
+  #players-table :is(th, td):nth-child(4) { min-width: min(4rem, 46cqw); padding-inline-start: .5rem; }
+}
+#players-table th[aria-sort]::after { content: none; }
+#players-table th[aria-sort] .player-sort { color: var(--accent-text); }
+#players-table th[aria-sort="ascending"] .player-sort::after { content: ' ↑' / ''; }
+#players-table th[aria-sort="descending"] .player-sort::after { content: ' ↓' / ''; }
+#players-table :is(th:first-child, .player-identity) {
+  position: sticky;
+  inset-inline-start: 0;
+  box-shadow: 1px 0 var(--border);
+}
+#players-table thead th:first-child { z-index: 3; }
+#players-table .player-identity { z-index: 1; background: var(--surface); }
+#players-table tr:nth-child(even of :not([hidden])) .player-identity { background: var(--row-alt); }
+#players-table tr:is(:hover, :focus-within) .player-identity { background: var(--surface-2); }
+#players-table .player-identity-inner {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  width: var(--identity);
+}
+/* Når teksten fyller cellen, legg spillerens navn under valget og drakten. */
+@container players (width < 20rem) {
+  #players-table .player-identity-inner { flex-wrap: wrap; justify-content: center; }
+  #players-table .navn-lenke { flex-basis: 100%; padding-inline: 2px; text-align: center; }
+}
+.player-identity .shirt { margin: 0; width: 1.2rem; height: 1.6rem; flex: 0 0 1.2rem; }
+.player-identity .club-fallback--shirt { width: 100%; height: 100%; }
+.player-identity .navn-lenke {
+  padding: 0.2rem;
+  min-height: 44px;
+  min-width: 0;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.player-pick { display: grid; place-items: center; flex: none; min-width: 44px; min-height: 44px; }
+.player-pick:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
+.player-pick input { margin: 0; }
+.player-status { font-size: var(--fs-sm); }
+.player-status:is(.player-status--d, .player-status--i, .player-status--s, .player-status--u) {
+  color: var(--warn-text);
+  font-weight: 650;
+}
+#players-more { margin-top: var(--space-2); min-height: 44px; }
+.player-guide { margin-block: var(--space-3); color: var(--text-dim); }
+.player-guide p { max-width: 65ch; }
+:is(.player-guide, #spillerkort details) summary { min-height: 44px; padding-block: var(--space-2); cursor: pointer; }
+#spillerkort .modal-head { align-items: flex-start; }
+#spillerkort .modal-close { min-width: 44px; min-height: 44px; }
+#spillerkort details { border-block-start: 1px solid var(--border); margin-top: var(--space-3); }
+#spillerkort details h3 { display: inline; font-size: var(--fs-base); }
+#spillerkort :is(.kort-topp, .kort-stats) { overflow-wrap: anywhere; }
+#spillerkort .kort-topp > div { min-width: 0; }
+.dodball-klubb { font-size: var(--fs-base); }
+.dodball-takere ol { margin: 0; padding-inline-start: 1.35em; }
+.dodball-takere button { min-height: 44px; white-space: normal; text-align: start; }
+
+@media (min-width: 52em) {
+  .player-compare { grid-template-columns: auto minmax(0, 1fr) auto; }
+  #players-table :is(th, td) { padding-inline: var(--space-2); }
+}
+
+/* Beslutninger før frist og før lagring. */
+.chip-rad .status { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.chip-grunn { min-width: 0; }
+.squad-alerts { margin-top: var(--space-3); }
+.squad-alerts > strong { display: block; margin-bottom: var(--space-1); }
+.squad-alerts a {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  border-top: 1px solid var(--border);
+  min-height: 44px;
+  font-weight: 650;
+}
+.squad-alerts a span { color: var(--warn-text); font-size: var(--fs-sm); }
+.lineup .chip:target { outline: 2px solid var(--focus); outline-offset: 1px; }
+.lineup-tools .h2-meta { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.lagsjekk-liste { list-style: none; padding: 0; }
+.lagsjekk-liste > li { margin: 0; }
+.lagsjekk-liste .dim { max-width: 60ch; }
+#evaluer .score-strip { border-block: 1px solid var(--border); }
+.score-strip .stat { background: transparent; border: none; padding-inline: 0; }
+@media (min-width: 54rem) {
+  .lagsjekk-liste > li, #planlegger:has(#planner-load) {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  #planlegger:has(#planner-load) { padding: var(--space-5); }
+}
+@media (max-width: 30rem) {
+  .chip-navn { flex-basis: 100%; }
+  .chip-liste .chip-grunn { flex-basis: 100%; }
+}
+
+@media (max-width: 25rem) {
+  .graph-x span, .graph-y span { white-space: normal; overflow-wrap: anywhere; }
+  .graph-y { max-width: 40%; }
+}
+
+.brief-heading .calendar-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-4);
+}
+.brief-heading .hint-details { margin: 0; min-width: 0; }
+
+/* Uten skript er navn, poeng og kolonneoverskrifter fortsatt lesbare. */
+@media (scripting: none) {
+  #theme-toggle, #planner-load, #ai-advice-btn, .btn-expand,
+  [data-scenario-delete], [data-revise], .players-head .fane-rad,
+  #player-filters, #tabell .player-compare, #tabell .player-pick,
+  .compare-instruction, .live-instruction { display: none; }
+  .player-sort:disabled, .js-spillerkort:disabled {
+    cursor: default;
+    color: inherit;
+    text-decoration: none;
   }
 }

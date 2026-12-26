@@ -1,3 +1,7 @@
+import { candidatePoints, comparePoints, sum } from './points.js';
+import { checked, RULES, seasonOf } from './season.js';
+import { squadFor } from './squad.js';
+export { candidatePoints };
 // Historisk «hva hvis»-analyse av egne transfers: hva hver overgang faktisk
 // var verdt i rå spillerpoeng (uten benk-/kapteinsvekting), minus straff.
 // Vinduet per transfer er perioden byttet var i effekt: fra runden det
@@ -11,24 +15,39 @@ import {
   getEntryTransfers,
   getLive,
   getLiveHistoric,
-  getPicks,
-  getPicksHistoric,
 } from './fplClient.js';
 import { byId, resolvedGw } from './analysis.js';
-import { buildPurchases, buildPriceReport } from './pricing.js';
+import { buildPriceReport, sortedTransfers, transferGaps } from './pricing.js';
 import { buildPriceForecast } from './prices.js';
 import { assembleBaseline } from './baseline.js';
 import { listScenarios, buildFtLedger, evaluateScenario } from './scenarios.js';
 import * as ai from './ai.js';
-import { buildTransferCommentPrompt } from './prompts.js';
+import { buildTransferCommentPrompt, selectedFacts, selectionPrompt } from './prompts.js';
 
 // Skjemaet for entry/{id}/transfers/ er uverifisert før sesongstart —
 // records uten disse feltene hoppes over og telles som «ukjente».
 function isValidTransfer(t) {
   return (
     [t?.element_in, t?.element_out, t?.event].every((v) => Number.isInteger(v) && v > 0) &&
-    t.event <= 38
+    t.event <= RULES.rounds
   );
+}
+
+// Ved flere kjøp på samme plass før fristen var mellomspilleren aldri
+// tilgjengelig for laget. Behold hver transaksjon og fordel trekket, men
+// mål den siste mot spilleren som eide plassen ved inngangen til runden.
+function effectiveMoves(transfers) {
+  const bySlot = new Map();
+  return transfers.map(t => {
+    const key = t.event + ':' + t.element_out;
+    const previous = bySlot.get(key);
+    const original = previous?.original ?? t.element_out;
+    const move = { ...t, original, effective: original !== t.element_in };
+    if (previous) previous.effective = false;
+    bySlot.delete(key);
+    bySlot.set(t.event + ':' + t.element_in, move);
+    return move;
+  });
 }
 
 export function buildTransferAnalysis({ transfers, history, bootstrap, liveByGw }) {
@@ -48,34 +67,21 @@ export function buildTransferAnalysis({ transfers, history, bootstrap, liveByGw 
     };
   };
 
-  const pointsByGw = new Map(
-    [...liveByGw].map(([gw, live]) => [
-      gw,
-      new Map((live?.elements ?? []).map((e) => [e.id, e.stats?.total_points ?? 0])),
-    ]),
-  );
-  const pointsFor = (id, from, to) => {
-    let sum = 0;
-    for (let gw = from; gw <= to; gw++) sum += pointsByGw.get(gw)?.get(id) ?? 0;
-    return sum;
-  };
-
   const all = Array.isArray(transfers) ? transfers : [];
-  const valid = all
-    .filter(isValidTransfer)
-    .sort((a, b) => a.event - b.event || String(a.time).localeCompare(String(b.time)));
+  const valid = sortedTransfers(all.filter(isValidTransfer));
   const skipped = all.length - valid.length;
 
   const chipByEvent = new Map((history?.chips ?? []).map((c) => [c.event, c.name]));
   const isFhEvent = (e) => chipByEvent.get(e) === 'freehit';
 
-  const costByEvent = new Map(
-    (history?.current ?? []).map((r) => [r.event, r.event_transfers_cost ?? 0]),
-  );
+  const ledger = buildFtLedger({ history });
+  const costByEvent = new Map([...ledger.byGw].map(([gw, row]) => [gw, row.paid]));
   const countByEvent = new Map();
   for (const tr of valid) countByEvent.set(tr.event, (countByEvent.get(tr.event) ?? 0) + 1);
 
-  const rows = valid.map((tr, i) => {
+  const gaps = transferGaps(valid, history);
+  const moves = effectiveMoves(valid);
+  const rows = moves.map((tr, i) => {
     const from = tr.event;
     const isFh = isFhEvent(from);
 
@@ -83,38 +89,28 @@ export function buildTransferAnalysis({ transfers, history, bootstrap, liveByGw 
     // ut-spilleren kjøpes tilbake. Free hit-transfers teller ikke (FPL
     // reverserer laget selv etterpå).
     let to = maxGw;
-    if (isFh) {
+    if (!tr.effective) {
+      to = from - 1;
+    } else if (isFh) {
       to = Math.min(from, maxGw);
     } else {
-      const closer = valid
+      const closer = moves
         .slice(i + 1)
         .find(
           (s) =>
-            !isFhEvent(s.event) &&
-            (s.element_out === tr.element_in || s.element_in === tr.element_out),
+            s.effective && !isFhEvent(s.event) &&
+            (s.original === tr.element_in || s.element_in === tr.original),
         );
       if (closer) to = Math.min(closer.event - 1, maxGw);
     }
 
     const pending = from > maxGw;
     const played = !pending && to >= from;
-    const innPoints = played ? pointsFor(tr.element_in, from, to) : 0;
-    const utPoints = played ? pointsFor(tr.element_out, from, to) : 0;
-    const diff = innPoints - utPoints;
-    const penaltyShare = (costByEvent.get(from) ?? 0) / (countByEvent.get(from) ?? 1);
+    const { innPoints, utPoints, diff, perGw, coverage, commonDiff } =
+      comparePoints(tr.element_in, tr.original, from, to, liveByGw);
+    const cost = costByEvent.get(from);
+    const penaltyShare = cost == null || gaps.has(from) ? null : cost / countByEvent.get(from);
     const chipName = chipByEvent.get(from);
-
-    // Per-runde-nedbrytning med løpende sum — viser NÅR byttet snudde.
-    const perGw = [];
-    if (played) {
-      let cum = 0;
-      for (let gw = from; gw <= to; gw++) {
-        const inn = pointsByGw.get(gw)?.get(tr.element_in) ?? 0;
-        const ut = pointsByGw.get(gw)?.get(tr.element_out) ?? 0;
-        cum += inn - ut;
-        perGw.push({ gw, inn, ut, diff: inn - ut, cum });
-      }
-    }
 
     // Milepælen «etter 5 runder»: de første 5 rundene av vinduet. Komplett
     // når 5 runder er talt, eller når vinduet er terminert (dommen er endelig
@@ -125,34 +121,37 @@ export function buildTransferAnalysis({ transfers, history, bootstrap, liveByGw 
       after5 = {
         diff: milestone[milestone.length - 1].cum,
         gws: milestone.length,
-        complete: milestone.length === 5 || to < maxGw,
+        complete: milestone.at(-1).cum != null && (milestone.length === 5 || to < maxGw),
       };
     }
 
     return {
-      perGw,
+      perGw, coverage, commonDiff,
       after5,
       // Kjøpsprisen fra transfer-recorden — grunnlaget for alternativ-analysen.
       innCost: Number.isInteger(tr.element_in_cost) ? tr.element_in_cost : null,
       event: from,
       chip: chipName === 'wildcard' || chipName === 'freehit' ? chipName : null,
       inn: { ...ref(tr.element_in), points: innPoints },
-      ut: { ...ref(tr.element_out), points: utPoints },
+      ut: { ...ref(tr.effective ? tr.original : tr.element_out), points: utPoints },
+      via: tr.effective && tr.original !== tr.element_out ? ref(tr.element_out) : null,
+      effective: tr.effective, incomplete: gaps.has(from),
       diff,
       penaltyShare,
-      netto: diff - penaltyShare,
+      netto: diff == null || penaltyShare == null ? null : diff - penaltyShare,
       window: played ? { from, to } : null,
       played,
       pending,
     };
   });
 
-  const totalDiff = rows.reduce((s, r) => s + r.diff, 0);
+  const totalDiff = transfers == null || skipped || gaps.size ? null : sum(rows.map(r => r.diff));
   // Totalen bruker rundekostene fra history (eksakte heltall), ikke summen
   // av brøkdelte andeler — da er totalsummen alltid nøyaktig.
-  const totalCost = [...costByEvent.values()].reduce((s, c) => s + c, 0);
+  const totalCost = history == null || rows.some(r => r.played && costByEvent.get(r.event) == null)
+    ? null : sum([...costByEvent.values()]);
 
-  const playedIdx = rows.map((r, i) => (r.played ? i : -1)).filter((i) => i >= 0);
+  const playedIdx = rows.map((r, i) => (r.played && r.netto != null ? i : -1)).filter((i) => i >= 0);
   let bestIndex = null;
   let worstIndex = null;
   if (playedIdx.length >= 2) {
@@ -173,22 +172,26 @@ export function buildTransferAnalysis({ transfers, history, bootstrap, liveByGw 
 
   // Sesongtall for toppkortet. `totals`-formen er låst av eksisterende
   // konsumenter — nye aggregat bor her.
-  const playedRows = rows.filter((r) => r.played);
+  const playedRows = rows.filter((r) => r.played && r.netto != null);
   const wins = playedRows.filter((r) => r.netto > 0).length;
   const season = {
     played: playedRows.length,
     wins,
     hitRate: playedRows.length ? wins / playedRows.length : null,
-    hitsPaid: totalCost / 4,
+    hitsPaid: totalCost == null ? null : totalCost / RULES.hitCost,
   };
 
   return {
-    rows,
+    rows, seasonName: seasonOf(bootstrap),
+    unchecked: bootstrap.events.filter(e => e.id <= maxGw && !checked(e)).map(e => e.id),
+    warning: !transfers ? 'Bytter kunne ikke kontrolleres' : !history ? 'Historikk mangler'
+      : skipped || gaps.size ? 'Ufullstendig bytteliste'
+      : rows.some(r => r.diff == null) ? 'Noen runder mangler spillerpoeng' : null,
     season,
     totals: {
       diff: totalDiff,
       cost: totalCost,
-      netto: totalDiff - totalCost,
+      netto: totalDiff == null || totalCost == null ? null : totalDiff - totalCost,
       count: rows.length,
       skipped,
     },
@@ -200,10 +203,10 @@ export function buildTransferAnalysis({ transfers, history, bootstrap, liveByGw 
 
 /** Henter alt /overganger trenger. `teamId`-parameteren er test-hook. */
 export async function assembleTransferAnalysis({ teamId = config.fplTeamId } = {}) {
-  const [bootstrap, transfers, history] = await Promise.all([
-    getBootstrap(),
-    getEntryTransfers(teamId),
-    getEntryHistory(teamId),
+  const bootstrap = await getBootstrap();
+  const [transfers, history] = await Promise.all([
+    getEntryTransfers(teamId).catch(() => null),
+    getEntryHistory(teamId).catch(() => null),
   ]);
 
   const maxGw = resolvedGw(bootstrap.events);
@@ -220,7 +223,7 @@ export async function assembleTransferAnalysis({ teamId = config.fplTeamId } = {
     const gws = [];
     for (let gw = firstEvent; gw <= maxGw; gw++) gws.push(gw);
     const results = await Promise.all(
-      gws.map((gw) => (eventsById.get(gw)?.finished ? getLiveHistoric(gw) : getLive(gw))),
+      gws.map((gw) => (checked(eventsById.get(gw)) ? getLiveHistoric(gw) : getLive(gw)).catch(() => null)),
     );
     gws.forEach((gw, i) => liveByGw.set(gw, results[i]));
   }
@@ -228,21 +231,6 @@ export async function assembleTransferAnalysis({ teamId = config.fplTeamId } = {
   return buildTransferAnalysis({ transfers, history, bootstrap, liveByGw });
 }
 
-/**
- * Poengsum + per-runde for en vilkårlig spiller i et vindu. Deles av
- * alternativ-analysen og GET /api/alternativ.json — aldri element-summary.
- */
-export function candidatePoints({ id, from, to, liveByGw }) {
-  const perGw = [];
-  let points = 0;
-  for (let gw = from; gw <= to; gw++) {
-    const p =
-      (liveByGw.get(gw)?.elements ?? []).find((e) => e.id === id)?.stats?.total_points ?? 0;
-    points += p;
-    perGw.push({ gw, p });
-  }
-  return { points, perGw };
-}
 
 /** Validerer query-parametrene til GET /api/alternativ.json. */
 export function parseAltQuery(query, maxGw) {
@@ -270,18 +258,7 @@ export function buildAlternatives({ row, buyCost, elements, teamsById, liveByGw,
   if (type == null) return [];
   const { from, to } = row.window;
 
-  const pointsByGw = new Map(
-    [...liveByGw].map(([gw, live]) => [
-      gw,
-      new Map((live?.elements ?? []).map((e) => [e.id, e.stats?.total_points ?? 0])),
-    ]),
-  );
-  const sumFor = (id) => {
-    let sum = 0;
-    for (let gw = from; gw <= to; gw++) sum += pointsByGw.get(gw)?.get(id) ?? 0;
-    return sum;
-  };
-
+  if (row.inn.points == null) return [];
   return (elements ?? [])
     .filter(
       (e) =>
@@ -294,7 +271,7 @@ export function buildAlternatives({ row, buyCost, elements, teamsById, liveByGw,
     )
     .map((e) => {
       const team = teamsById.get(e.team);
-      const points = sumFor(e.id);
+      const { points } = candidatePoints({ id: e.id, from, to, liveByGw });
       return {
         id: e.id,
         name: e.web_name,
@@ -305,7 +282,8 @@ export function buildAlternatives({ row, buyCost, elements, teamsById, liveByGw,
         delta: points - row.inn.points,
       };
     })
-    .sort((a, b) => b.points - a.points)
+    .filter(p => p.points != null)
+    .sort((a, b) => b.points - a.points || a.id - b.id)
     .slice(0, limit);
 }
 
@@ -316,28 +294,19 @@ export function buildAlternatives({ row, buyCost, elements, teamsById, liveByGw,
  * er uendret; kun cachede fplClient-kall kommer i tillegg.
  */
 export async function assembleTransfersPage({ teamId = config.fplTeamId } = {}) {
-  const [analysis, bootstrap, transfers, history] = await Promise.all([
+  const bootstrap = await getBootstrap();
+  const [analysis, transfers, history] = await Promise.all([
     assembleTransferAnalysis({ teamId }),
-    getBootstrap(),
-    getEntryTransfers(teamId),
-    getEntryHistory(teamId),
+    getEntryTransfers(teamId).catch(() => null),
+    getEntryHistory(teamId).catch(() => null),
   ]);
 
   let priceReport = null;
   let squadIds = [];
   try {
-    const gw = Math.max(1, analysis.maxGw);
-    const picks = await getPicks(teamId, gw);
-    squadIds = picks.picks.map((p) => p.element);
-    // gw > 1 betyr at runde 1 er historikk — 6 t-cachen er trygg.
-    const gw1Picks = gw === 1 ? picks : await getPicksHistoric(teamId, 1);
-    const purchases = buildPurchases({
-      transfers,
-      chips: history?.chips,
-      gw1Picks,
-      elements: bootstrap.elements,
-    });
-    priceReport = buildPriceReport({
+    const { picks, purchases } = await squadFor(bootstrap, teamId);
+    squadIds = picks?.picks.map(p => p.element) ?? [];
+    if (picks) priceReport = buildPriceReport({
       picks,
       purchases,
       elements: bootstrap.elements,
@@ -359,11 +328,16 @@ export async function assembleTransfersPage({ teamId = config.fplTeamId } = {}) 
   // Lagrede scenarier evalueres mot samme poenggrunnlag som analysen —
   // live-spennet utvides bare når et scenario starter før første transfer.
   let scenarios = [];
+  let ambiguousCount = 0;
   try {
-    const stored = listScenarios();
+    const all = listScenarios();
+    const season = seasonOf(bootstrap);
+    const stored = all.filter(s => season && s.season === season && s.teamId === teamId);
+    ambiguousCount = all.filter(s => !s.season || !s.teamId).length;
     if (stored.length > 0) {
       const maxGw = analysis.maxGw;
       const ftLedger = buildFtLedger({ history, chips: history?.chips });
+      if (season !== RULES.season) ftLedger.valid = false;
       const minEvent = Math.min(...stored.map((s) => s.event));
       const liveByGw = new Map();
       if (minEvent <= maxGw) {
@@ -371,7 +345,7 @@ export async function assembleTransfersPage({ teamId = config.fplTeamId } = {}) 
         const gws = [];
         for (let gw = Math.max(1, minEvent); gw <= maxGw; gw++) gws.push(gw);
         const results = await Promise.all(
-          gws.map((gw) => (eventsById.get(gw)?.finished ? getLiveHistoric(gw) : getLive(gw))),
+          gws.map((gw) => (checked(eventsById.get(gw)) ? getLiveHistoric(gw) : getLive(gw)).catch(() => null)),
         );
         gws.forEach((gw, i) => liveByGw.set(gw, results[i]));
       }
@@ -381,7 +355,7 @@ export async function assembleTransfersPage({ teamId = config.fplTeamId } = {}) 
         ...s,
         evaluering: evaluateScenario({
           scenario: s,
-          analysisRows: analysis.rows,
+          analysisRows: transfers ? analysis.rows : null,
           ftLedger,
           liveByGw,
           maxGw,
@@ -402,12 +376,23 @@ export async function assembleTransfersPage({ teamId = config.fplTeamId } = {}) 
     teamsById: byId(bootstrap.teams ?? []),
   });
 
-  return { analysis, priceReport, priceForecast, baseline, scenarios, aiComment: null };
+  return { analysis, priceReport, priceForecast, baseline, scenarios, ambiguousCount, aiComment: null };
 }
 
 /** Cachenøkkel for AI-kommentaren — deles av refresh.js og ruta. */
 export function transferCommentCacheKey(teamId = config.fplTeamId) {
   return `transfer-comment:${teamId}`;
+}
+
+function transferFacts(analysis) {
+  return analysis.rows.filter(r => r.played && r.netto != null).map(r =>
+    '**' + r.inn.name + '** inn for **' + r.ut.name + '** i runde ' + r.event +
+    ' ga ' + r.diff + ' råpoeng i forskjell over ' + r.coverage.observed + ' runder før eventuelle trekk.');
+}
+
+export function cachedTransferComment(analysis, baseline) {
+  const entry = ai.getCached(transferCommentCacheKey(), ai.fingerprint([analysis, baseline]));
+  return selectedFacts(entry, transferFacts(analysis));
 }
 
 /**
@@ -418,7 +403,7 @@ export function transferCommentCacheKey(teamId = config.fplTeamId) {
  */
 export async function generateTransferComment({ teamId = config.fplTeamId } = {}) {
   const analysis = await assembleTransferAnalysis({ teamId });
-  if (analysis.season.played === 0) return null;
+  if (!analysis.season.played || analysis.warning || analysis.unchecked.length || analysis.totals.netto == null) return null;
 
   let baseline = null;
   try {
@@ -428,11 +413,13 @@ export async function generateTransferComment({ teamId = config.fplTeamId } = {}
     baseline = null; // kommentaren klarer seg uten baseline-differansen
   }
 
-  return ai.generate({
-    cacheKey: transferCommentCacheKey(teamId),
+  const choices = transferFacts(analysis);
+  const generated = await ai.generate({
+    cacheKey: transferCommentCacheKey(teamId), basis: ai.fingerprint([analysis, baseline]),
     minIntervalMs: 24 * 60 * 60_000,
-    system: 'Du er en norsk Fantasy Premier League-ekspert. Vurder overganger presist, kort og ærlig.',
-    prompt: buildTransferCommentPrompt(analysis, { baseline }),
-    maxTokens: 1500,
+    system: 'Prioriter bytter for evaluering. Svar bare med en JSON-liste med punktnumre.',
+    prompt: selectionPrompt(buildTransferCommentPrompt(analysis, { baseline }), choices),
+    maxTokens: 100,
   });
+  return selectedFacts(generated, choices);
 }

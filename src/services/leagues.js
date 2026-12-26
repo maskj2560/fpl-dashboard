@@ -1,5 +1,12 @@
+import { createHash } from 'node:crypto';
 import config from '../config.js';
 import { getEntry } from './fplClient.js';
+
+// FPL kan gjenbruke ID-er. Avgrens nettleservalget uten å legge egen lag-ID i HTML.
+export function rivalScope(season, teamId, leagueId) {
+  if (!season || !teamId || !leagueId) return null;
+  return createHash('sha256').update(JSON.stringify([season, teamId, leagueId])).digest('hex');
+}
 
 /**
  * Ligaene brukeren faktisk får se på /liga: LEAGUE_IDS når den er satt,

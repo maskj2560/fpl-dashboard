@@ -1,19 +1,197 @@
-<section class="page-head">
+<header class="page-head">
   <h1>Overganger</h1>
-  <p class="dim">Hva byttene dine var verdt: poengene spilleren du hentet
-  faktisk fikk, minus poengene spilleren du solgte fikk, så lenge byttet var
-  i effekt — rå spillerpoeng uten benk- og kapteinsvekting, minus
-  poengstraff. Hvert bytte måles for seg.</p>
+  <nav aria-label="På denne siden" class="actions">
+    <a href="#planlegger">Planlegg</a>
+    <a href="#evaluer">Evaluer</a>
+    <a href="#scenarier">Lagrede scenarier</a>
+    <a href="#marked">Priser</a>
+  </nav>
+</header>
+<%- include('partials/round-expiry', { path: '/overganger' }) %>
+
+<section id="planlegger" class="card card-wide">
+  <div class="plan-copy">
+  <h2 data-expired-text="Fristen er passert">Planlegg et bytte<%= locals.roundContext?.nextGw ? ' for runde ' + roundContext.nextGw : '' %></h2>
+  <% if (locals.roundContext?.deadline) { %><time datetime="<%= roundContext.deadline %>">Frist <%= formatDateTime(roundContext.deadline) %></time><% } %>
+  <p>Velg hvem du vil selge og kjøpe. Du lagrer en simulering. Ingenting sendes til FPL.</p>
+  <%- include('partials/sources', { families: ['bootstrap', 'picks', 'transfers'] }) %>
+  </div>
+  <div id="planner-root" data-endpoint="/api/planlegger.json">
+    <button type="button" class="action" id="planner-load">Åpne planleggeren</button>
+    <noscript>Slå på JavaScript for å planlegge bytter. Du kan fortsatt <a href="#evaluer">se tidligere bytter</a>.</noscript>
+  </div>
 </section>
 
+<% if (analysis.warning) { %><p class="source-warning"><%= analysis.warning %>.</p><% } %>
+<% if (analysis.unchecked?.length) { %><p class="source-warning">Foreløpige poeng i runde <%= analysis.unchecked.join(', ') %>.</p><% } %>
+<%- include('partials/scenarios') %>
+<section class="home-section" id="evaluer">
+  <h2>Evaluer byttene dine</h2>
+  <details class="hint-details"><summary>Slik måler vi hvert bytte</summary>
+  <p class="hint">Vi sammenligner rå spillerpoeng fra kjøp til salg eller siste runde, uten å vekte benk og kaptein. Rundens bokførte trekk deles likt på byttene. Treffprosenten viser andelen målbare bytter med positiv netto.</p></details>
+  <%- include('partials/sources', { families: ['transfers', 'history', 'live'] }) %>
+<% if (analysis.totals.count === 0) { %>
+  <section class="card">
+    <p class="empty">
+      <%= analysis.warning || 'Ingen overganger registrert ennå. Her kan du måle byttene så snart de er publisert.' %>
+    </p>
+  </section>
+<% } else { %>
+  <% const played = analysis.rows.filter((r) => r.played); %>
+  <div class="stat-strip score-strip">
+    <div class="stat"><span class="stat-val <%= analysis.totals.netto > 0 ? 'accent' : (analysis.totals.netto < 0 ? 'negative' : '') %>"><%= played.length ? display.signed(analysis.totals.netto) : '–' %></span><span class="stat-lbl">Netto totalt</span></div>
+    <div class="stat"><span class="stat-val"><%= analysis.totals.count %></span><span class="stat-lbl">Overganger</span></div>
+    <div class="stat"><span class="stat-val"><%= analysis.season && analysis.season.hitRate !== null ? Math.round(analysis.season.hitRate * 100) + ' %' : '–' %></span><span class="stat-lbl">Treffprosent</span></div>
+    <div class="stat"><span class="stat-val"><%= analysis.totals.cost == null ? 'Ukjent' : display.signed(-analysis.totals.cost) %></span><span class="stat-lbl">Poengtrekk<%= analysis.season && analysis.season.hitsPaid > 0 ? ' · ' + analysis.season.hitsPaid + ' trekk' : '' %></span></div>
+    <% if (analysis.bestIndex != null) { %>
+    <div class="stat"><span class="stat-val"><%= analysis.bestIndex !== null ? analysis.rows[analysis.bestIndex].inn.name : '–' %></span><span class="stat-lbl">Beste bytte</span></div>
+    <div class="stat"><span class="stat-val"><%= analysis.worstIndex !== null ? analysis.rows[analysis.worstIndex].inn.name : '–' %></span><span class="stat-lbl">Verste bytte</span></div>
+    <% } %>
+  </div>
+
+  <% if (aiComment && aiComment.text) { %>
+    <%
+      // AI-tekst er utrygt innhold: escape først, gjør **fet** om til <strong>.
+      function escAi(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+      function boldAi(text) {
+        return escAi(text).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      }
+    %>
+    <section class="card card-wide card-ai">
+      <h2><span class="h2-title"><span class="ai-badge">AI</span> Kommentar til byttene</span></h2>
+      <% for (const line of aiComment.text.split('\n').filter((l) => l.trim())) { %>
+        <p><%- boldAi(line) %></p>
+      <% } %>
+    </section>
+  <% } %>
+
+  <section class="card card-wide">
+    <h2>Bytte for bytte</h2>
+    <% if (analysis.totals.skipped > 0) { %>
+      <p class="dim"><%= analysis.totals.skipped %> overganger kunne ikke tolkes fra FPL-dataene og er utelatt.</p>
+    <% } %>
+    <div class="table-scroll">
+      <table class="data" data-identity="3"><caption class="sr-only">Bytte for bytte</caption>
+        <thead>
+          <tr><th scope="col"><span class="sr-only">Detaljer</span></th><th scope="col">Runde</th><th scope="col">Inn</th><th scope="col">Ut</th><th scope="col" class="num">Før trekk</th><th scope="col" class="num">Trekk</th><th scope="col" class="num">Netto</th><th scope="col">Periode</th></tr>
+        </thead>
+        <tbody>
+          <% for (let i = analysis.rows.length - 1; i >= 0; i--) { const r = analysis.rows[i]; const detaljer = r.perGw && r.perGw.length > 0; %>
+            <tr<%- r.pending || !r.played ? ' class="row-muted"' : '' %>>
+              <td><% if (detaljer) { %><button type="button" class="btn-expand" aria-expanded="false" aria-controls="detalj-<%= i %>" aria-label="Rundene for <%= r.ut.name %> ut, <%= r.inn.name %> inn"><span aria-hidden="true">+</span></button><% } %></td>
+              <td><%= r.event %><% if (r.chip === 'wildcard') { %> <span class="status">Wildcard</span><% } else if (r.chip === 'freehit') { %> <span class="status">Free Hit</span><% } %></td>
+              <th scope="row"><%- include('partials/club-badge', { team: { short_name: r.inn.teamShort, code: r.inn.teamCode, name: r.inn.teamShort }, showName: false }) %> <%= r.inn.name %><% if (r.played) { %> <span class="dim"><%= display.number(r.inn.points) %> p</span><% } %></th>
+              <td><%- include('partials/club-badge', { team: { short_name: r.ut.teamShort, code: r.ut.teamCode, name: r.ut.teamShort }, showName: false }) %> <%= r.ut.name %><% if (r.played) { %> <span class="dim"><%= display.number(r.ut.points) %> p</span><% } %></td>
+              <td class="num"><%= r.played ? display.signed(r.diff) : '–' %></td>
+              <td class="num"><%= r.penaltyShare == null ? 'Ukjent' : display.signed(-r.penaltyShare) %></td>
+              <td class="num <%= r.played && r.netto > 0 ? 'accent' : (r.played && r.netto < 0 ? 'negative' : '') %>">
+                <%= r.played ? display.signed(r.netto) : '–' %>
+                <% if (i === analysis.bestIndex) { %> <span class="status status-best">Beste</span><% } %>
+                <% if (i === analysis.worstIndex) { %> <span class="status status-worst">Verste</span><% } %>
+              </td>
+              <td class="dim"><% if (r.pending) { %><span class="status">Venter på runde <%= r.event %></span><% } else if (!r.played) { %><span class="status">Omgjort før frist</span><% } else if (r.window.from === r.window.to) { %>R<%= r.window.from %><% } else { %>R<%= r.window.from %>–R<%= r.window.to %><% } %></td>
+            </tr>
+            <% if (detaljer) { %>
+              <tr class="row-detail" hidden id="detalj-<%= i %>">
+                <td colspan="8">
+                  <% if (r.via) { %><p><%= r.via.name %> var et mellomkjøp før samme frist.</p><% } %>
+                  <% if (r.coverage) { %><p>Runde <%= display.interval(r.window.from, r.window.to) %>. Poeng i <%= r.coverage.observed %> av <%= r.coverage.expected %> <%= r.coverage.expected === 1 ? 'runde' : 'runder' %>.
+                  <% if (r.coverage.missing.length) { %>Mangler runde <%= r.coverage.missing.join(', ') %>. Ingen samlet sammenligning.<% } %></p><% } %>
+                  <% if (r.penaltyShare == null) { %><p>Poengtrekk ukjent. Bare poeng før trekk kan sammenlignes.</p><% } %>
+                  <% if (r.after5) { %>
+                    <p class="milestone"><%
+                      if (r.after5.complete && r.after5.gws === 5) { %>Etter 5 runder: <%= display.signed(r.after5.diff) %><%
+                      } else if (r.after5.complete) { %>Byttet varte <%= r.after5.gws %> runde<%= r.after5.gws === 1 ? '' : 'r' %>: <%= display.signed(r.after5.diff) %><%
+                      } else { %>Hittil (<%= r.after5.gws %> av 5 runder): <%= display.signed(r.after5.diff) %><% } %></p>
+                  <% } %>
+                  <div class="table-scroll">
+                    <table class="data"><caption class="sr-only">Rundene for byttet <%= r.ut.name %> mot <%= r.inn.name %></caption>
+                      <thead>
+                        <tr><th scope="col">Runde</th><th scope="col" class="num"><%= r.inn.name %></th><th scope="col" class="num"><%= r.ut.name %></th><th scope="col" class="num">Diff</th><th scope="col" class="num">Sum</th></tr>
+                      </thead>
+                      <tbody>
+                        <% for (const g of r.perGw) { %>
+                          <tr>
+                            <td>R<%= g.gw %></td>
+                            <td class="num"><%= display.number(g.inn) %></td>
+                            <td class="num"><%= display.number(g.ut) %></td>
+                            <td class="num <%= g.diff > 0 ? 'accent' : (g.diff < 0 ? 'negative' : '') %>"><%= display.signed(g.diff) %></td>
+                            <td class="num"><%= display.signed(g.cum) %></td>
+                          </tr>
+                        <% } %>
+                      </tbody>
+                    </table>
+                  </div>
+                  <% if (r.alternativer && r.alternativer.length > 0) { %>
+                    <p class="milestone">I stedet for <%= r.inn.name %> — samme posisjon og prisklasse (pris ved sesongstart), målt i samme vindu:</p>
+                    <ul class="scenario-moves dim">
+                      <% for (const alt of r.alternativer) { %>
+                        <li><%- include('partials/club-badge', { team: { short_name: alt.teamShort, code: alt.teamCode, name: alt.teamShort }, showName: false }) %> <%= alt.name %> — <%= display.number(alt.points) %> p (<%= display.signed(alt.delta) %> mot ditt valg)</li>
+                      <% } %>
+                    </ul>
+                  <% } %>
+                  <div class="alt-egen" data-fra="<%= r.window.from %>" data-til="<%= r.window.to %>" data-innpoints="<%= r.inn.points %>">
+                    <p>Sammenlign med en annen spiller i samme periode</p>
+                    <input type="search" class="alt-sok" placeholder="Skriv minst to tegn" autocomplete="off" aria-label="Søk etter kandidat">
+                    <ul class="planner-hits alt-hits"></ul>
+                    <p role="status" class="alt-state"></p><ul class="scenario-moves dim alt-resultater"></ul>
+                  </div>
+                </td>
+              </tr>
+            <% } %>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </section>
+<% } %>
+
+<% if (baseline) { %>
+  <section class="card">
+    <h2>Laget uten bytter</h2>
+    <p>Med startelleveren fra runde 1 gjennom <%= baseline.perGw.length %> runder ville du fått
+    <strong><%= display.number(baseline.simTotal) %></strong> poeng uten bytter og chips.
+    <% if (baseline.diff != null) { %>FPL har bokført <strong><%= display.number(baseline.actualTotal) %></strong>
+    med chips og poengtrekk. Forskjellen er <strong><%= display.signed(baseline.diff) %></strong> poeng.
+    <% } else { %>Vi venter på bekreftet total fra FPL.<% } %></p>
+    <p class="dim">Spillere uten minutter erstattes i benkerekkefølge med gyldig formasjon. Keeper byttes kun mot keeper.
+    Kapteinen får doble poeng. Vi prøver først rundens faktiske kaptein, så visekapteinen og kapteinen fra runde 1.
+    Bare spillere i den simulerte elleveren med spilletid teller.</p>
+    <details>
+      <summary>Runde for runde</summary>
+      <div class="table-scroll">
+        <table class="data"><caption class="sr-only">Laget uten bytter per runde</caption>
+          <thead><tr><th scope="col">Runde</th><th scope="col" class="num">Poeng</th><th scope="col">Kaptein</th><th scope="col" class="num">Autosubs</th></tr></thead>
+          <tbody>
+            <% for (const g of baseline.perGw) { %>
+              <tr>
+                <td>R<%= g.gw %></td>
+                <td class="num"><%= display.number(g.points) %></td>
+                <td><%= g.captainName ?? '–' %><%= g.viceUsed ? ' (vise)' : '' %></td>
+                <td class="num"><%= g.autosubs.length %></td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+<% } %>
+
+</section>
+
+<section class="home-section" id="marked">
+  <h2>Priser og salg</h2>
 <% if (typeof priceChanges !== 'undefined' && priceChanges) { %>
   <%# Prisvarsler (v1.10.0): samme innhold som Discord-meldingen (priceChangesText). %>
   <section class="card card-wide" id="prisendringer">
     <h2>
       <span class="h2-title">Prisendringer natt til <%= formatDay(priceChanges.date + 'T12:00:00') %></span>
-      <span class="dim"><%= priceChanges.countUp %> opp · <%= priceChanges.countDown %> ned</span>
+      <span class="dim"><%= display.number(priceChanges.countUp) %> opp · <%= priceChanges.countDown %> ned</span>
     </h2>
-    <p class="hint">Sjekkes hver time; FPL endrer priser om natten. Troppen din først, så nattens største bevegelser.</p>
+    <p class="hint">FPL endrer priser om natten. Troppen din først, så nattens største bevegelser.</p>
     <div class="grid">
       <div>
         <% if (priceChanges.mine.length === 0) { %>
@@ -28,8 +206,8 @@
                 <% for (const r of priceChanges.mine) { %>
                   <tr>
                     <td><strong><%= r.name %></strong> <%- include('partials/club-badge', { team: { short_name: r.teamShort, code: r.teamCode } }) %></td>
-                    <td class="num">£<%= formatPrice(r.from) %>m → £<%= formatPrice(r.to) %>m</td>
-                    <td class="num <%= r.delta > 0 ? 'accent' : 'negative' %>"><%= formatSigned(r.delta / 10) %></td>
+                    <td class="num">£<%= display.price(r.from) %>m → £<%= display.price(r.to) %>m</td>
+                    <td class="num <%= r.delta > 0 ? 'accent' : 'negative' %>"><%= display.signed(r.delta / 10) %></td>
                   </tr>
                 <% } %>
               </tbody>
@@ -51,8 +229,8 @@
                   <% for (const r of rows) { %>
                     <tr>
                       <td><a href="/spillere?sok=<%= encodeURIComponent(r.name) %>"><%= r.name %></a> <%- include('partials/club-badge', { team: { short_name: r.teamShort, code: r.teamCode } }) %></td>
-                      <td class="num">£<%= formatPrice(r.from) %>m → £<%= formatPrice(r.to) %>m</td>
-                      <td class="num <%= r.delta > 0 ? 'accent' : 'negative' %>"><%= formatSigned(r.delta / 10) %></td>
+                      <td class="num">£<%= display.price(r.from) %>m → £<%= display.price(r.to) %>m</td>
+                      <td class="num <%= r.delta > 0 ? 'accent' : 'negative' %>"><%= display.signed(r.delta / 10) %></td>
                     </tr>
                   <% } %>
                 </tbody>
@@ -80,11 +258,9 @@
   <section class="card card-wide" id="prisprognose">
     <h2>
       <span class="h2-title">Prisprognose</span>
-      <span class="dim"><%= priceForecast.countRising %> mot oppgang · <%= priceForecast.countFalling %> mot nedgang</span>
+      <span class="dim"><%= display.number(priceForecast.countRising) %> mot oppgang · <%= priceForecast.countFalling %> mot nedgang</span>
     </h2>
-    <p class="hint">FPLs egne tall, oppdatert med bootstrap hvert kvarter. Prosenten er hvor nær
-    en prisendring spilleren er — rundt 100 endrer prisen seg som regel i natt, men FPL garanterer
-    ingenting. «Bytter/t» er netto overganger per time.</p>
+    <p class="hint">FPLs prisprognose er usikker. 100 % angir en antatt terskel for prisendring, ikke en sannsynlighet. «Bytter/t» viser netto overganger per time.</p>
     <div class="grid">
       <div>
         <h3 class="sub-head">Din tropp</h3>
@@ -99,10 +275,10 @@
                 <% for (const r of priceForecast.mine) { %>
                   <tr>
                     <td><strong><%= r.name %></strong> <%- include('partials/club-badge', { team: { short_name: r.teamShort, code: r.teamCode } }) %></td>
-                    <td class="num">£<%= formatPrice(r.cost) %>m</td>
-                    <td class="num <%= r.pct > 0 ? 'accent' : r.pct < 0 ? 'negative' : '' %>"><%= formatSigned(r.pct) %> %</td>
+                    <td class="num">£<%= display.price(r.cost) %>m</td>
+                    <td class="num <%= r.pct > 0 ? 'accent' : r.pct < 0 ? 'negative' : '' %>"><%= display.signed(r.pct) %> %</td>
                     <td><% if (r.lockedUntil) { %><span class="dim">låst til <%= formatDay(r.lockedUntil) %> kl. <%= formatTime(r.lockedUntil) %></span><% } else { %><%= sannsynlighet(r.likelihood) %><% } %></td>
-                    <td class="num"><%= formatSigned(r.rate) %></td>
+                    <td class="num"><%= display.signed(r.rate) %></td>
                   </tr>
                 <% } %>
               </tbody>
@@ -124,10 +300,10 @@
                   <% for (const r of rows) { %>
                     <tr>
                       <td><a href="/spillere?sok=<%= encodeURIComponent(r.name) %>"><%= r.name %></a> <%- include('partials/club-badge', { team: { short_name: r.teamShort, code: r.teamCode } }) %></td>
-                      <td class="num">£<%= formatPrice(r.cost) %>m</td>
-                      <td class="num <%= r.pct > 0 ? 'accent' : 'negative' %>"><%= formatSigned(r.pct) %> %</td>
+                      <td class="num">£<%= display.price(r.cost) %>m</td>
+                      <td class="num <%= r.pct > 0 ? 'accent' : 'negative' %>"><%= display.signed(r.pct) %> %</td>
                       <td><%= sannsynlighet(r.likelihood) %></td>
-                      <td class="num"><%= formatSigned(r.rate) %></td>
+                      <td class="num"><%= display.signed(r.rate) %></td>
                     </tr>
                   <% } %>
                 </tbody>
@@ -140,214 +316,20 @@
   </section>
 <% } %>
 
-<% if (analysis.totals.count === 0) { %>
-  <section class="card">
-    <p class="empty">
-      Ingen overganger registrert ennå. Din første overgang kan tidligst
-      gjelde runde 2 — når du bytter en spiller, dukker regnskapet opp her:
-      poeng inn mot poeng ut for hvert bytte, straff, og summen for sesongen.
-    </p>
-  </section>
-<% } else { %>
-  <% const played = analysis.rows.filter((r) => r.played); %>
-  <div class="stat-strip">
-    <div class="stat"><span class="stat-val <%= analysis.totals.netto > 0 ? 'accent' : (analysis.totals.netto < 0 ? 'negative' : '') %>"><%= played.length ? formatSigned(analysis.totals.netto) : '–' %></span><span class="stat-lbl">Netto totalt</span></div>
-    <div class="stat"><span class="stat-val"><%= analysis.totals.count %></span><span class="stat-lbl">Overganger</span></div>
-    <div class="stat"><span class="stat-val"><%= analysis.season && analysis.season.hitRate !== null ? Math.round(analysis.season.hitRate * 100) + ' %' : '–' %></span><span class="stat-lbl">Treffprosent</span></div>
-    <div class="stat"><span class="stat-val"><%= analysis.totals.cost > 0 ? formatSigned(-analysis.totals.cost) : '0' %></span><span class="stat-lbl">Poengstraff<%= analysis.season && analysis.season.hitsPaid > 0 ? ' · ' + analysis.season.hitsPaid + ' trekk' : '' %></span></div>
-    <div class="stat"><span class="stat-val"><%= analysis.bestIndex !== null ? analysis.rows[analysis.bestIndex].inn.name : '–' %></span><span class="stat-lbl">Beste bytte</span></div>
-    <div class="stat"><span class="stat-val"><%= analysis.worstIndex !== null ? analysis.rows[analysis.worstIndex].inn.name : '–' %></span><span class="stat-lbl">Verste bytte</span></div>
-  </div>
-
-  <% if (aiComment && aiComment.text) { %>
-    <%
-      // AI-tekst er utrygt innhold: escape først, gjør **fet** om til <strong>.
-      function escAi(s) {
-        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      }
-      function boldAi(text) {
-        return escAi(text).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      }
-    %>
-    <section class="card card-wide card-ai">
-      <h2><span class="h2-title"><span class="ai-badge">AI</span> Kommentar til byttene</span></h2>
-      <% for (const line of aiComment.text.split('\n').filter((l) => l.trim())) { %>
-        <p><%- boldAi(line) %></p>
-      <% } %>
-    </section>
-  <% } %>
-
-  <section class="card card-wide">
-    <h2>Bytte for bytte</h2>
-    <% if (analysis.totals.skipped > 0) { %>
-      <p class="dim"><%= analysis.totals.skipped %> overganger kunne ikke tolkes fra FPL-dataene og er utelatt.</p>
-    <% } %>
-    <div class="table-scroll">
-      <table class="data"><caption class="sr-only">Bytte for bytte</caption>
-        <thead>
-          <tr><th></th><th>Runde</th><th>Inn</th><th>Ut</th><th class="num">Poengdiff</th><th class="num">Straff</th><th class="num">Netto</th><th>Periode</th></tr>
-        </thead>
-        <tbody>
-          <% for (let i = analysis.rows.length - 1; i >= 0; i--) { const r = analysis.rows[i]; const detaljer = r.perGw && r.perGw.length > 0; %>
-            <tr<%- r.pending || !r.played ? ' class="row-muted"' : '' %>>
-              <td><% if (detaljer) { %><button type="button" class="btn-expand" aria-expanded="false" aria-label="Vis rundene for byttet"><span aria-hidden="true">+</span></button><% } %></td>
-              <td><%= r.event %><% if (r.chip === 'wildcard') { %> <span class="status">Wildcard</span><% } else if (r.chip === 'freehit') { %> <span class="status">Free Hit</span><% } %></td>
-              <td><%- include('partials/club-badge', { team: { short_name: r.inn.teamShort, code: r.inn.teamCode, name: r.inn.teamShort }, showName: false }) %> <%= r.inn.name %><% if (r.played) { %> <span class="dim"><%= r.inn.points %> p</span><% } %></td>
-              <td><%- include('partials/club-badge', { team: { short_name: r.ut.teamShort, code: r.ut.teamCode, name: r.ut.teamShort }, showName: false }) %> <%= r.ut.name %><% if (r.played) { %> <span class="dim"><%= r.ut.points %> p</span><% } %></td>
-              <td class="num"><%= r.played ? formatSigned(r.diff) : '–' %></td>
-              <td class="num"><%= r.penaltyShare > 0 ? formatSigned(-r.penaltyShare) : '0' %></td>
-              <td class="num <%= r.played && r.netto > 0 ? 'accent' : (r.played && r.netto < 0 ? 'negative' : '') %>">
-                <%= r.played ? formatSigned(r.netto) : '–' %>
-                <% if (i === analysis.bestIndex) { %> <span class="status status-best">Beste</span><% } %>
-                <% if (i === analysis.worstIndex) { %> <span class="status status-worst">Verste</span><% } %>
-              </td>
-              <td class="dim"><% if (r.pending) { %><span class="status">Venter på runde <%= r.event %></span><% } else if (!r.played) { %><span class="status">Angret før deadline</span><% } else if (r.window.from === r.window.to) { %>R<%= r.window.from %><% } else { %>R<%= r.window.from %>–R<%= r.window.to %><% } %></td>
-            </tr>
-            <% if (detaljer) { %>
-              <tr class="row-detail" hidden>
-                <td colspan="8">
-                  <% if (r.after5) { %>
-                    <p class="milestone"><%
-                      if (r.after5.complete && r.after5.gws === 5) { %>Etter 5 runder: <%= formatSigned(r.after5.diff) %><%
-                      } else if (r.after5.complete) { %>Byttet varte <%= r.after5.gws %> runde<%= r.after5.gws === 1 ? '' : 'r' %>: <%= formatSigned(r.after5.diff) %><%
-                      } else { %>Hittil (<%= r.after5.gws %> av 5 runder): <%= formatSigned(r.after5.diff) %><% } %></p>
-                  <% } %>
-                  <div class="table-scroll">
-                    <table class="data"><caption class="sr-only">Rundene for byttet <%= r.ut.name %> mot <%= r.inn.name %></caption>
-                      <thead>
-                        <tr><th>Runde</th><th class="num"><%= r.inn.name %></th><th class="num"><%= r.ut.name %></th><th class="num">Diff</th><th class="num">Sum</th></tr>
-                      </thead>
-                      <tbody>
-                        <% for (const g of r.perGw) { %>
-                          <tr>
-                            <td>R<%= g.gw %></td>
-                            <td class="num"><%= g.inn %></td>
-                            <td class="num"><%= g.ut %></td>
-                            <td class="num <%= g.diff > 0 ? 'accent' : (g.diff < 0 ? 'negative' : '') %>"><%= formatSigned(g.diff) %></td>
-                            <td class="num"><%= formatSigned(g.cum) %></td>
-                          </tr>
-                        <% } %>
-                      </tbody>
-                    </table>
-                  </div>
-                  <% if (r.alternativer && r.alternativer.length > 0) { %>
-                    <p class="milestone">I stedet for <%= r.inn.name %> — samme posisjon og prisklasse (pris ved sesongstart), målt i samme vindu:</p>
-                    <ul class="scenario-moves dim">
-                      <% for (const alt of r.alternativer) { %>
-                        <li><%- include('partials/club-badge', { team: { short_name: alt.teamShort, code: alt.teamCode, name: alt.teamShort }, showName: false }) %> <%= alt.name %> — <%= alt.points %> p (<%= formatSigned(alt.delta) %> mot ditt valg)</li>
-                      <% } %>
-                    </ul>
-                  <% } %>
-                  <div class="alt-egen" data-fra="<%= r.window.from %>" data-til="<%= r.window.to %>" data-innpoints="<%= r.inn.points %>">
-                    <input type="search" class="alt-sok" placeholder="Sjekk en hvilken som helst spiller i samme vindu …" autocomplete="off" aria-label="Søk etter kandidat">
-                    <ul class="planner-hits alt-hits"></ul>
-                    <ul class="scenario-moves dim alt-resultater"></ul>
-                  </div>
-                </td>
-              </tr>
-            <% } %>
-          <% } %>
-        </tbody>
-      </table>
-    </div>
-  </section>
-<% } %>
-
-<section class="card card-wide" id="planlegger">
-  <h2>Planlegger — hva hvis?</h2>
-  <p class="dim">Prøv et bytte før du gjør det: velg hvem som skal ut og inn,
-  se tallene side om side og få FPL-reglene sjekket — posisjon, budsjett
-  (salgspris + bank) og maks 3 fra samme klubb. Ingenting sendes til FPL.</p>
-  <div id="planner-root" data-endpoint="/api/planlegger.json">
-    <button type="button" class="btn-link" id="planner-load">Åpne planleggeren</button>
-  </div>
-</section>
-
-<% if (scenarios && scenarios.length > 0) { %>
-  <section class="card card-wide" id="scenarier">
-    <h2>Scenarier</h2>
-    <p class="dim">Planene dine, målt mot det du faktisk gjorde. En plan antas
-    å erstatte rundens faktiske bytter og beholdes ut sesongen; trekk regnes
-    fra gratisbytte-beholdningen din når den kan rekonstrueres sikkert.</p>
-    <% for (const s of scenarios) { const ev = s.evaluering; %>
-      <div class="scenario">
-        <div class="scenario-head">
-          <strong><%= s.name %></strong> <span class="dim">· runde <%= s.event %></span>
-          <button type="button" class="btn-delete" data-scenario-delete="<%= s.id %>">Slett</button>
-        </div>
-        <ul class="scenario-moves dim">
-          <% for (const m of ev.perMove) { %>
-            <li><%= m.out.name %> → <%= m.in.name %><% if (m.diff !== null) { %> (<%= formatSigned(m.diff) %>)<% } %></li>
-          <% } %>
-        </ul>
-        <% if (ev.pending) { %>
-          <p class="dim">Venter på runde <%= s.event %><% if (ev.plan.cost !== null) { %> · forventet trekk: <%= ev.plan.cost > 0 ? formatSigned(-ev.plan.cost) : '0' %><% } %></p>
-        <% } else { %>
-          <% const planNetto = ev.plan.diff - (ev.plan.cost ?? 0); const faktiskNetto = ev.actual.diff - ev.actual.cost; %>
-          <p>
-            Planen ville gitt
-            <strong class="<%= planNetto > 0 ? 'accent' : (planNetto < 0 ? 'negative' : '') %>"><%= formatSigned(planNetto) %></strong><%
-            if (ev.plan.cost === null) { %> <span class="dim">(uten trekk — kunne ikke beregnes sikkert)</span><%
-            } else if (ev.plan.cost > 0) { %> <span class="dim">(<%= formatSigned(ev.plan.diff) %> minus <%= ev.plan.cost %> i trekk)</span><% } %>
-            — du fikk
-            <strong class="<%= faktiskNetto > 0 ? 'accent' : (faktiskNetto < 0 ? 'negative' : '') %>"><%= formatSigned(faktiskNetto) %></strong><%
-            if (ev.actual.cost > 0) { %> <span class="dim">(<%= formatSigned(ev.actual.diff) %> minus <%= ev.actual.cost %> i trekk)</span><% } %>.
-          </p>
-          <% if (ev.plan.after5) { %>
-            <p class="milestone">Etter <%= ev.plan.after5.gws %> av 5 runder: planen <%= formatSigned(ev.plan.after5.diff) %><% if (ev.actual.after5) { %> · faktisk <%= formatSigned(ev.actual.after5.diff) %><% } %></p>
-          <% } %>
-        <% } %>
-      </div>
-    <% } %>
-  </section>
-<% } %>
-
-<% if (baseline) { %>
-  <section class="card">
-    <h2>Laget uten bytter</h2>
-    <p>Hadde du latt GW1-laget stå urørt hele sesongen, ville det gitt
-    <strong><%= baseline.simTotal %></strong> poeng. Du står med
-    <strong><%= baseline.actualTotal !== null ? baseline.actualTotal : '–' %></strong><% if (baseline.diff !== null) { %> —
-    byttene (med straff) har altså <%= baseline.diff >= 0 ? 'gitt deg' : 'kostet deg' %>
-    <strong class="<%= baseline.diff > 0 ? 'accent' : (baseline.diff < 0 ? 'negative' : '') %>"><%= formatSigned(baseline.diff) %></strong> poeng<% } %>.</p>
-    <details>
-      <summary>Runde for runde</summary>
-      <div class="table-scroll">
-        <table class="data"><caption class="sr-only">Laget uten bytter per runde</caption>
-          <thead><tr><th>Runde</th><th class="num">Poeng</th><th>Kaptein</th><th class="num">Autosubs</th></tr></thead>
-          <tbody>
-            <% for (const g of baseline.perGw) { %>
-              <tr>
-                <td>R<%= g.gw %></td>
-                <td class="num"><%= g.points %></td>
-                <td><%= g.captainName ?? '–' %><%= g.viceUsed ? ' (vise)' : '' %></td>
-                <td class="num"><%= g.autosubs.length %></td>
-              </tr>
-            <% } %>
-          </tbody>
-        </table>
-      </div>
-    </details>
-    <p class="dim">Simulering: startere uten spilleminutter byttes automatisk
-    mot benken i benkerekkefølge under formasjonskravene (keeper kun mot
-    keeper). Kaptein er rundens faktiske kaptein når han står i GW1-laget,
-    ellers visekapteinen; dobling er alltid ×2.</p>
-  </section>
-<% } %>
-
 <% if (priceReport) { %>
   <section class="card card-wide">
     <h2>Prisgevinst</h2>
     <p class="dim">Kjøpspris mot dagens pris og salgspris — FPL gir deg halve
-    prisstigningen, rundet ned. Lagverdi
-    <%= priceReport.value !== null ? formatPrice(priceReport.value) : '–' %>
-    · bank <%= priceReport.bank !== null ? formatPrice(priceReport.bank) : '–' %> (£m).</p>
+    prisstigningen, rundet ned. FPL-verdi
+    <%= priceReport.value !== null ? display.price(priceReport.value) : '–' %>
+    · bank <%= priceReport.bank !== null ? display.price(priceReport.bank) : '–' %> (£m).</p>
+    <% if (priceReport.knownCount != null) { %><p class="hint">Summen gjelder <%= priceReport.knownCount %> av <%= priceReport.holdings.length %> spillere med kjent kjøpspris.</p><% } %>
     <div class="table-scroll">
       <table class="data"><caption class="sr-only">Prisgevinst per spiller</caption>
         <thead>
           <%# «Nå» skjules under 480 px (.col-now) — fem kolonner sprengte 390 px
               og dyttet «Gevinst» ut. Ingen colspan får krysse den kolonna. %>
-          <tr><th>Spiller</th><th class="num">Kjøpt</th><th class="num col-now">Nå</th><th class="num">Salg</th><th class="num">Gevinst</th></tr>
+          <tr><th scope="col">Spiller</th><th scope="col" class="num">Kjøpt</th><th scope="col" class="num col-now">Nå</th><th scope="col" class="num">Salg</th><th scope="col" class="num">Gevinst</th></tr>
         </thead>
         <tbody>
           <% for (const h of priceReport.holdings) { %>
@@ -359,22 +341,22 @@
                     kolonna er skjult, og skape en tom fantomkolonne. Kolonnen
                     Salg+Gevinst ligger etter «Nå» og kan trygt slås sammen. %>
                 <td class="dim">ukjent</td>
-                <td class="num dim col-now"><%= h.nowCost === null ? '–' : formatPrice(h.nowCost) %></td>
+                <td class="num dim col-now"><%= h.nowCost === null ? '–' : display.price(h.nowCost) %></td>
                 <td class="num dim" colspan="2">–</td>
               <% } else { %>
-                <td class="num"><%= formatPrice(h.buyCost) %></td>
-                <td class="num col-now"><%= formatPrice(h.nowCost) %></td>
-                <td class="num"><%= formatPrice(h.sellPrice) %></td>
-                <td class="num <%= h.gain > 0 ? 'accent' : (h.gain < 0 ? 'negative' : '') %>"><%= formatSigned(h.gain / 10) %></td>
+                <td class="num"><%= display.price(h.buyCost) %></td>
+                <td class="num col-now"><%= display.price(h.nowCost) %></td>
+                <td class="num"><%= display.price(h.sellPrice) %></td>
+                <td class="num <%= h.gain > 0 ? 'accent' : (h.gain < 0 ? 'negative' : '') %>"><%= display.signed(h.gain / 10) %></td>
               <% } %>
             </tr>
           <% } %>
           <tr>
-            <td><strong>Sum</strong></td>
-            <td class="num"><strong><%= formatPrice(priceReport.totals.buyCost) %></strong></td>
-            <td class="num col-now"><strong><%= formatPrice(priceReport.totals.nowCost) %></strong></td>
-            <td class="num"><strong><%= formatPrice(priceReport.totals.sellPrice) %></strong></td>
-            <td class="num <%= priceReport.totals.gain > 0 ? 'accent' : (priceReport.totals.gain < 0 ? 'negative' : '') %>"><strong><%= formatSigned(priceReport.totals.gain / 10) %></strong></td>
+            <td><strong>Sum med kjent pris</strong></td>
+            <td class="num"><strong><%= display.price(priceReport.totals.buyCost) %></strong></td>
+            <td class="num col-now"><strong><%= display.price(priceReport.totals.nowCost) %></strong></td>
+            <td class="num"><strong><%= display.price(priceReport.totals.sellPrice) %></strong></td>
+            <td class="num <%= priceReport.totals.gain > 0 ? 'accent' : (priceReport.totals.gain < 0 ? 'negative' : '') %>"><strong><%= display.signed(priceReport.totals.gain / 10) %></strong></td>
           </tr>
         </tbody>
       </table>
@@ -383,9 +365,10 @@
       <h3>Salg du gikk glipp av</h3>
       <ul class="dim">
         <% for (const m of priceReport.missed.slice(0, 3)) { %>
-          <li><%= m.name %>: solgt for <%= formatPrice(m.soldFor) %>, nå <%= formatPrice(m.nowCost) %> (gikk glipp av <%= formatPrice(m.missed) %>)</li>
+          <li><%= m.name %>: solgt for <%= display.price(m.soldFor) %>, nå <%= display.price(m.nowCost) %> (gikk glipp av <%= display.price(m.missed) %>)</li>
         <% } %>
       </ul>
     <% } %>
   </section>
 <% } %>
+</section>

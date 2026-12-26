@@ -13,6 +13,7 @@ router.get('/', async (req, res, next) => {
       formatDay,
       formatTime,
       items: news.items,
+      feedCoverage: news.feedCoverage,
       points: news.points,
       generatedAt: news.summary?.generatedAt ?? null,
       nextUpdateAt: nextSummaryUpdateAt(news.summary?.generatedAt ?? null),

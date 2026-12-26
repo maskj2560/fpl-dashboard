@@ -256,7 +256,7 @@ function mockBootstrapFetch(events) {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     assert.match(String(url), /bootstrap-static\/$/, `uventet URL: ${url}`);
-    return { ok: true, status: 200, json: async () => ({ events }) };
+    return { ok: true, status: 200, json: async () => ({ season: '2026/27', events, teams: [{ id: 1 }], elements: [{ id: 1 }] }) };
   };
   return () => {
     globalThis.fetch = originalFetch;

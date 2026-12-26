@@ -5,8 +5,10 @@
 // hver 6. time (REFRESH-INTERVAL). 0 AI-kall.
 
 import config from '../config.js';
-import { getBootstrap, getFixtures, getPicks, FplError } from '../services/fplClient.js';
-import { byId, currentEvent, nextEvent } from '../services/analysis.js';
+import { getBootstrap, getFixtures } from '../services/fplClient.js';
+import { squadFor } from '../services/squad.js';
+import { roundContext } from '../services/season.js';
+import { byId } from '../services/analysis.js';
 import { buildCalendar } from '../services/calendar.js';
 
 /** webcal-adressen sidene lenker til; null uten Host-header (tester). */
@@ -16,23 +18,13 @@ export function calendarUrlFor(req) {
 }
 
 async function loadCalendarData() {
-  const [bootstrap, fixtures] = await Promise.all([getBootstrap(), getFixtures()]);
-  const { events, teams, elements } = bootstrap;
-  const current = currentEvent(events);
-  const fromGw = nextEvent(events)?.id ?? current?.id ?? 1;
-
-  let squadTeamIds = [];
-  if (config.fplTeamId && current) {
-    const picks = await getPicks(config.fplTeamId, current.id).catch((err) => {
-      if (err instanceof FplError && err.status === 404) return null;
-      throw err;
-    });
-    if (picks) {
-      const elementsById = byId(elements);
-      squadTeamIds = [...new Set(picks.picks.map((p) => elementsById.get(p.element)?.team).filter((t) => t != null))];
-    }
-  }
-  return { events, fixtures, teams, squadTeamIds, fromGw };
+  const bootstrap = await getBootstrap();
+  const { events, teams } = bootstrap;
+  const { nextGw, uncertain } = roundContext(bootstrap);
+  const fixtures = await getFixtures().catch(() => []);
+  const team = config.hasTeamId && nextGw ? await squadFor(bootstrap, config.fplTeamId) : null;
+  const squadTeamIds = team?.basis?.inherited ? [...new Set(team.squad.map(s => s.player.team))] : [];
+  return { events: uncertain ? [] : events, fixtures, teams, squadTeamIds, fromGw: nextGw ?? Infinity };
 }
 
 /** Handler-fabrikk så ruta kan testes uten nettverk (load/now injiseres). */

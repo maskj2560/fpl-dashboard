@@ -6,6 +6,10 @@ Selvhostet Fantasy Premier League-dashboard. Server-rendret Express 5 + EJS, Nod
 
 ## Kommandoer
 
+For lokal visuell prøve, bruk `node scripts/preview/start.mjs frist` fra prosjektroten.
+Se [oppsett og isolasjon](scripts/preview/README.md). Vanlig serverstart leser
+miljøfilen og kan starte varsler og betalte kall.
+
 ```
 npm run dev          # node --watch, leser .env
 npm start            # produksjon
@@ -36,17 +40,17 @@ src/routes/        tynne ruter: én per side + api.js (JSON, no-store), calendar
                    pwa.js (/sw.js med ekte asset-hash, no-store; /offline), health.js (healthPayload():
                    features av/på — aldri verdier — + aiStats fra ai.getStats())
 src/pwa/sw.js      service worker: cache `fpl-<hash>`; kun GET same-origin; /api, /kalender.ics, /health
-                   og sw.js alltid utenom; navigasjon nett-først (fallback /offline), ?v= cache-først;
-                   ingen HTML caches utenom /offline (HTML bærer CSP-nonce)
+                   og sw.js alltid utenom. Nett først ved navigasjon. Kun kjente versjonerte filer
+                   og /offline lagres av tjenestearbeideren.
 src/services/
   fplClient.js     ENESTE modul med nettverkskall til FPL-API-et; staleInfo (alderstaket)
   cache.js         TTL-cache: stale-while-revalidate, in-flight dedup, 30 s backoff per nøkkel etter feil; ageOf(key)
-  analysis.js      rene funksjoner: kaptein-/transferråd, FDR, fixtureGrid, roundInNumbers, rankTable.
-                   CHIP_LABELS bor her fordi fila importerer INGENTING; chips.js re-eksporterer den
-  brief.js         buildBrief (ren) / assembleBrief (henter) / generateAiBrief (AI-teksten)
-  prompts.js       rene promptbyggere + sanitizeBriefText
-  live.js          buildLive (ren) / assembleLive (ferdig runde: getLiveHistoric + staleInfo(gw, { finished }))
-                   / topBps (bonuskamp). explain per spiller (EXPLAIN_LABELS) flatet over kampene; ukjent id rått
+  season.js / squad.js  sesong, runde og beregnet tropp
+  points.js / display.js  poenggrunnlag og presentasjon av verdier
+  analysis.js      kaptein, bytter, kampprogram og rundetall
+  brief.js         databrief og valgfri AI-prioritering
+  prompts.js       promptbyggere og kontroll av svar
+  live.js          spillerbidrag, hendelser, bonus og avvik
   transfers.js     «Overganger»: analyse, side (delseksjoner feiler mykt), generateTransferComment
                    (kun via refresh.js). Aldri element-summary
   pricing.js / baseline.js  rene prisfunksjoner (sellingPrice = FPLs halveringsregel); «laget uten bytter» (ren autosub-simulering)
@@ -73,7 +77,7 @@ src/services/
   ai.js            felles Claude-service: lazy init, cache med minimumsintervall, swr, 5 min backoff.
                    Statistikk per cacheKey (calls/tokens/failures/lastAt/model + since) i DATA_DIR/
                    ai-stats.json; getStats() synkron. Cachen persisteres i DATA_DIR/ai-cache.json merket
-                   med config.version (annen versjon forkastes, > 7 døgn ryddes) → restart = 0 AI-kall
+                   med config.version. Gjenbruk avhenger også av alder og datagrunnlag.
   aiCost.js        ren kostnadsmodell for aiStats (priser, terskler $1/$4, deploystøy); kun scripts + tester
   news.js          RSS + valgfri AI-oppsummering (cachet)
   notify.js        6 t-scheduler + Discord: auto-brief, rundens rapport, Lagsjekk; markører i DATA_DIR/*-state.json (aldri dobbel-post)
@@ -104,42 +108,23 @@ Base `https://fantasy.premierleague.com/api/` — åpent, ingen nøkkel.
 - `dream-team/{gw}/` (`dreamteam:${gw}`, 6 t) og `element-summary/{id}/` (`element:${id}`,
   30 min). Element-summary hentes KUN lazy per klikk via `GET /api/spiller/:id` — aldri i
   bulk: /spillere koster 0 slike kall.
-- `entry/{id}/event/{gw}/picks/` for KOMMENDE runde gir 404 før deadline.
-  Alt som viser «laget for runde N» før deadline bruker picks fra N−1 +
-  `entry/{id}/transfers/`. `event_transfers_cost` ligger i `history.current`.
-- Frontend poller live-data kun mens kamper pågår, alltid via serverens cache — aldri rett mot FPL.
-- Alderstak: stale data eldre enn 60 min (10 min for live) vises med banneret «Viser
-  data fra HH:MM — får ikke kontakt med FPL» (`staleInfo`); `{ finished: true }` måler
-  `:hist`-nøkkelen og utløser aldri banneret. `/api/brief.json` og `/api/live.json`
-  oppgir `dataAlder` (sekunder) — stiger den mens FPL svarer, er det cachen.
+- Før frist beskriver publiserte picks siste kjente oppstilling. Beregn neste
+  tropp fra riktig runde og registrerte bytter. Se [datagrunnlaget](docs/DATAGRUNNLAG.md)
+  for manglende picks, kildestatus, frister og regneeksempler.
+- Live oppdateres via serveren. Kontroller kildetid, runde og om resultatet er
+  ferdig kontrollert før sammenligning. Manglende tall må ikke omgjøres til null.
 
 ## AI-funksjoner (valgfrie — appen krever aldri nøkkel)
 
 Alle AI-kall går gjennom `ai.js`. Modell via `AI_MODEL` (default `claude-sonnet-5`;
-`claude-haiku-4-5` er billig-alternativet). `max_tokens` er romslig fordi adaptiv tenkning
-trekker fra samme budsjett — lengden styres av prompten. Seks funksjoner, alle kun aktive
-med `ANTHROPIC_API_KEY`:
+`claude-haiku-4-5` er billig-alternativet). Vanlige sidevisninger leser lagrede
+svar. Bakgrunnsjobber, auto-brief og eksplisitt rådgiverklikk kan utløse kall
+med nøkkel. Se `refresh.js`, `notify.js` og [rutetestene](test/routes.test.js).
 
-1. **Nyhetsoppsummering** (`news.js`): maks 1 per 30 min, 2000 tokens.
-   `getNews()` leser kun cachen; `refreshNewsSummary()` genererer.
-2. **AI-gameweek-brief** (/brief): 1 per time, 4000 tokens. Ruta leser
-   `getCachedAiBrief()`; `generateAiBrief()` kun via refresh.js/auto-briefen.
-3. **AI transfer-rådgiver** (/lag): kun ved klikk, cachet 1 time, 4000 tokens.
-   Eneste sted et klikk kan vente på et AI-kall — bare når cachen er helt kald.
-4. **Auto-brief** (`notify.js`): til Discord `BRIEF_HOURS_BEFORE_DEADLINE` (24) timer før
-   deadline — samme `generateAiBrief()` som /brief.
-5. **Overgangskommentar** (/overganger): 1 per døgn via refresh.js, 1500 tokens, kun når
-   det finnes spilte bytter (0 bytter = 0 kall).
-6. **Rundens rapport** (/liga + Discord): roast av miniligaen etter hver
-   ferdigspilt runde (`finished && data_checked`), 3000 tokens, maks 1/runde.
-
-**Kostnadsregel: timer-styrt, ikke besøks-styrt.** En sidevisning utløser aldri et
-AI-kall og blokkerer aldri på et — den leser cachen (`ai.getCached`); utgått tekst
-serveres straks og fornyes i bakgrunnen (`swr`). Unntaket er rådgiverklikket. Takt
-~49–53 kall/uke + 3 ved oppstart av NY versjon (samme: 0); `/health` → `aiStats`, `npm run ai-kostnad`. **Kildelås**
-i `test/routes.test.js`: ingen rute kaller generering, og players.js, chips.js,
-deadline.js, calendar.js og prices.js importerer aldri `ai.js`. Uten nøkkel vises rå
-data: AI er alltid et tillegg, aldri et krav.
+I brief, lagråd, byttekommentar og ligarapport velger modellen blant beregnede
+punkter. Serveren kontrollerer valget og gjengir teksten. Ved ugyldig svar eller
+endret grunnlag faller AI-tillegget bort. Nyheter har egen artikkelkontroll.
+Mål faktiske kall med `aiStats` og `npm run ai-kostnad`.
 
 ## Konvensjoner
 
@@ -161,12 +146,9 @@ data: AI er alltid et tillegg, aldri et krav.
 - **Design**: to temaer — mørkt er CSS-basen i `:root`, lyst er
   `:root[data-theme="light"]`; auto følger `prefers-color-scheme`, manuelt valg i
   `localStorage['fpl-theme']`, satt av inline-scriptet i `<head>` FØR stilarket (ingen
-  blaff). Alle farger er tokens i BEGGE blokker, ingen hardkodede utenfor dem; kontrast
-  ≥ 4,5:1 tekst / ≥ 3:1 grafikk (låst av `test/style.test.js`). FPLs merkevarefarger
-  (lilla #37003C, grønn #00ff87, cyan #04f5ff, rosa #e90052) og FDR-farger — unntak
-  `--fdr-4` = `#e6003c` (12 px-tekst trenger 4,5:1 mot hvit).
-  Grønn er fyll med mørk tekst; grønn TEKST kun i mørkt tema, unntatt på hero-flaten
-  (`--hero-link`). Klubbgrafikk selvhostet, `?v=<IMG_VERSION>` (ny sesong = `npm run
+  blaff). Bruk fargevariablene i `public/style.css` i begge temaer. Sjekk kontrast,
+  fokus og leserekkefølge på mobil og stor skjerm. Se `test/style.test.js`.
+  Klubbgrafikk selvhostet, `?v=<IMG_VERSION>` (ny sesong = `npm run
   fetch-clubs` + bump i SAMME commit, ellers serverer Cloudflare fjorårets drakter
   immutable). Systemfonter + lokal Archivo, ingen CDN-er ved kjøretid, responsivt
   (390 px er referansen), bevegelse bak `prefers-reduced-motion`.
@@ -195,6 +177,6 @@ brief-/report-/check-/price-state, scenarios, ai-stats og ai-cache.
 **Deploy-vindu: aldri i timen rundt auto-briefen (24 t før `deadline_time` — fredag ~14:30
 for en lørdagsdeadline) eller Lagsjekken (3 t før), aldri mens kamper pågår** (`/api/live.json`
 → `anyLive` må være `false`). Prod-sjekk etter hver deploy: footer viser ny versjon, `<script`-
-telling på `/` er nøyaktig 2, `/health` er 200, hash fra `/sw.js` noteres i HANDOVER; en
-docs-deploy lar `aiStats.totals.calls` stå. Lokal røyktest: `config.js` leser repoets `.env` uansett
-— sett `ANTHROPIC_API_KEY=` og `DISCORD_WEBHOOK_URL=` tomme (`--env-file`).
+telling på `/` er nøyaktig 2, `/health` er 200, hash fra `/sw.js` noteres i HANDOVER.
+Sammenlign `aiStats.totals.calls` før og etter en godkjent utrulling.
+Bruk den isolerte prøven ovenfor for lokal røyktest.

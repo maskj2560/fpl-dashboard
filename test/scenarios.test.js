@@ -15,6 +15,7 @@ import {
 
 // Priser i tideler. Runde 3 er neste — FDR regnes for runde 3–5.
 const bootstrap = {
+  fixturesComplete: true,
   events: [
     { id: 1, is_current: false, finished: true },
     { id: 2, is_current: true, finished: false },
@@ -34,7 +35,7 @@ const fixtures = [
   { event: 3, team_h: 1, team_a: 2, team_h_difficulty: 2, team_a_difficulty: 4 },
   { event: 4, team_h: 2, team_a: 1, team_h_difficulty: 5, team_a_difficulty: 3 },
   { event: 6, team_h: 1, team_a: 2, team_h_difficulty: 1, team_a_difficulty: 1 }, // utenfor vinduet
-];
+].map((f, i) => ({ ...f, id: i + 1 }));
 const picks = {
   picks: [{ element: 10, position: 11 }],
   entry_history: { bank: 15, value: 1003 },
@@ -47,7 +48,7 @@ test('planlegger-payload: salgspris per tropp-spiller og bank fra picks', () => 
   assert.equal(data.bank, 15);
   assert.equal(data.maxPerClub, 3);
   assert.deepEqual(data.squad, [
-    { id: 10, navn: 'Haaland', lag: 'MCI', lagKode: 43, pos: 4, sellPrice: 142, buyCost: 140 },
+    { id: 10, navn: 'Haaland', lag: 'MCI', lagId: 1, lagKode: 43, pos: 4, sellPrice: 142, buyCost: 140 },
   ]);
 });
 
@@ -87,7 +88,7 @@ test('planlegger-payload: spiller uten kjent kjøpspris får sellPrice null', ()
     fromGw: 3,
   });
   assert.deepEqual(utenKjop.squad, [
-    { id: 11, navn: 'Watkins', lag: 'AVL', lagKode: 7, pos: 4, sellPrice: null, buyCost: null },
+    { id: 11, navn: 'Watkins', lag: 'AVL', lagId: 2, lagKode: 7, pos: 4, sellPrice: null, buyCost: null },
   ]);
   assert.equal(utenKjop.bank, null);
 });
@@ -115,6 +116,13 @@ const plannerFx = {
 };
 const scenario = (moves, extra = {}) => ({ name: 'Plan A', event: 4, moves, ...extra });
 const codes = (result) => result.errors.map((e) => e.code);
+
+test('klubbtak følger klubb-ID selv ved manglende grafikkode', () => {
+  const squad = squadFx.map(p => ({ ...p, lagId: p.lagKode === 43 ? 1 : 2, lagKode: null }));
+  const players = [{ id: 31, lagId: 1, lagKode: null, pris: 41, pos: 2 }];
+  const result = validateScenario(scenario([{ out: 23, in: 31 }]), { ...plannerFx, squad, players });
+  assert.deepEqual(codes(result), ['klubbtak']);
+});
 
 test('gyldig bytte passerer med tom feilliste', () => {
   const r = validateScenario(scenario([{ out: 10, in: 30 }]), plannerFx);
@@ -191,7 +199,7 @@ test('wildcard og free hit bruker ingen gratisbytter', () => {
   });
   assert.equal(ledger.valid, true);
   assert.equal(ledger.byGw.get(2).paid, 0);
-  assert.equal(ledger.byGw.get(3).ftBefore, 2); // 1 bevart gjennom WC + 1 ny
+  assert.equal(ledger.byGw.get(3).ftBefore, 1); // bevart uten ekstra opptjening
 });
 
 test('avvik mellom modellen og faktisk kost gir valid false', () => {
@@ -220,7 +228,7 @@ test('addScenario validerer, lagrer og returnerer scenarioet med id og prissnaps
     assert.equal(r.status, 201);
     assert.equal(r.scenario.name, 'Plan A');
     assert.ok(r.scenario.id.length > 10);
-    assert.deepEqual(r.scenario.snapshot, { bank: 15, prices: { 10: 142, 30: 155 } });
+    assert.deepEqual(r.scenario.snapshot, { bank: 15, prices: { 10: 142, 30: 155 }, bankAfter: 2, cost: null, startBalance: null, confirmed: [], fromGw: 3, sourceGw: null, deadline: null });
     assert.equal(saved.length, 1);
     assert.deepEqual(listScenarios(), [r.scenario]);
   } finally {
@@ -326,20 +334,25 @@ test('FT-kost regnes fra ledgeren på begge sider', () => {
   assert.equal(r.actual.cost, 4); // det FPL faktisk trakk i runde 3
 });
 
+test('faktisk side er ukjent ved avvik mellom historikk og bytteliste', () => {
+  assert.equal(evaluateScenario(evalArgs()).actual.diff, null);
+});
+
 test('faktisk side er 0 når ingen bytter ble gjort den runden', () => {
-  const r = evaluateScenario(evalArgs());
+  const ftLedger = buildFtLedger({ history: hist([[1, 0, 0], [2, 0, 0]]), chips: [] });
+  const r = evaluateScenario(evalArgs({}, { ftLedger }));
   assert.equal(r.actual.diff, 0);
   assert.equal(r.actual.after5, null);
 });
 
 test('faktisk side summerer analyseradene for runden', () => {
   const rows = [
-    { event: 2, diff: 10, after5: { diff: 10, gws: 2, complete: false } },
+    { event: 2, inn: { id: 31 }, ut: { id: 21 }, diff: 6, after5: { diff: 10, gws: 2, complete: false } },
     { event: 3, diff: 99, after5: null }, // annen runde — teller ikke
   ];
   const r = evaluateScenario(evalArgs({}, { analysisRows: rows }));
-  assert.equal(r.actual.diff, 10);
-  assert.deepEqual(r.actual.after5, { diff: 10, gws: 2, complete: false });
+  assert.equal(r.actual.diff, 6);
+  assert.deepEqual(r.actual.after5, { diff: 6, gws: 2, complete: false });
 });
 
 test('ledger som ikke validerer gir ukjent kost, aldri gjetting', () => {
@@ -349,12 +362,11 @@ test('ledger som ikke validerer gir ukjent kost, aldri gjetting', () => {
   assert.equal(r.plan.cost, null);
 });
 
-test('scenario for framtidig runde er pending med forventet kost', () => {
+test('scenario uten mellomliggende handlinger har ukjent framtidig kost', () => {
   const r = evaluateScenario(evalArgs({ event: 5, moves: [{ out: 10, in: 30 }, { out: 21, in: 31 }] }));
   assert.equal(r.pending, true);
   assert.equal(r.plan.diff, null);
-  // ledger.next etter runde 3 (2 bytter, 1 FT) er 1; runde 4 ubrukt gir 2 inn i runde 5.
-  assert.equal(r.plan.cost, 0);
+  assert.equal(r.plan.cost, null);
 });
 
 test('spiller som er borte fra bootstrap får plassholder-navn', () => {

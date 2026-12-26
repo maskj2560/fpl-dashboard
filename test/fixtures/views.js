@@ -1,3 +1,4 @@
+import * as display from '../../src/services/display.js';
 // Mock-locals for view-render-testene. Ingen nettverkskall.
 // Fasit er viewene selv: hvert objekt her dekker alle locals viewet refererer.
 import { formatDateTime, formatDay, formatNumber, formatSigned, formatTime } from '../../src/services/format.js';
@@ -30,6 +31,7 @@ const player = (id, name, extra = {}) => ({
 });
 
 const shared = {
+  display, formatTime,
   teamsById, clubAssets, STATUS_LABELS, POSITIONS_SHORT, formatDateTime, formatPrice, formatNumber,
   formatDay: () => 'torsdag 23. juli',
   translateFplNews,
@@ -84,6 +86,8 @@ export const dashboardEmpty = {
 };
 
 export const team = {
+  aiEnabled: true, STATUS_LABELS,
+  display, formatDateTime, formatTime,
   teamsById, clubAssets, POSITIONS_SHORT, formatNumber, formatPrice,
   entry: {
     name: 'Marius XI', player_first_name: 'Marius', player_last_name: 'S.',
@@ -169,6 +173,7 @@ const diffRow = (id, navn, over = {}) => ({
 });
 
 export const players = {
+  display, formatDateTime, formatTime,
   teamsById, clubAssets, POSITIONS, POSITIONS_SHORT, STATUS_LABELS, formatPrice, teams,
   // Salah har ingen defensive_contribution — feltet mangler helt hos ~halvparten.
   players: [player(1, 'Saka', { penalties_order: 1, defensive_contribution: 34 }), player(2, 'Salah', { team: 2, status: 'd' })],
@@ -210,6 +215,7 @@ const radarPlayer = (id, name, eventPoints) => ({
 });
 
 export const league = {
+  display, formatTime,
   standingsGlobal: [
     { id: 314, name: 'Globalt', rank: 3345863, lastRank: 2201654, percentile: 35, count: 9904802, trend: 'ned' },
     { id: 276, name: 'Gameweek 1', rank: 100, lastRank: 100, percentile: 40, count: 8899691, trend: 'lik' },
@@ -303,6 +309,7 @@ export const leagueDataReport = {
 
 // Ingen ligaer funnet — ingen innsikt å vise.
 export const leagueEmpty = {
+  display, formatTime,
   teamsById, clubAssets,
   formatNumber, formatSigned, formatDateTime,
   myEntry: 123,
@@ -314,6 +321,7 @@ export const leagueEmpty = {
 
 // P1-2: ligaen finnes, men tabellen er tom fram til første runde er spilt.
 export const leagueNoRows = {
+  display, formatTime,
   teamsById, clubAssets,
   formatNumber, formatSigned, formatDateTime,
   myEntry: 123,
@@ -370,6 +378,7 @@ export const deadlineCheckClean = {
 };
 
 export const brief = {
+  display, formatDateTime, formatTime,
   clubAssets,
   brief: briefData,
   aiBrief: { text: '### Kort oppsummert\n- **Salah** er kapteinsvalget\n', generatedAt: Date.parse('2026-08-19T10:00:00Z') },
@@ -391,6 +400,7 @@ export const briefBoldFirst = {
 
 // Uten nøkkel og uten FPL_TEAM_ID: ingen AI-brief, ingen personlige anbefalinger.
 export const briefEmpty = {
+  display, formatDateTime, formatTime,
   clubAssets,
   brief: { gameweek: null, injuries: [], captains: [], fixturesByDay: [], mine: null },
 };
@@ -400,6 +410,7 @@ export const briefEmpty = {
 export const HOSTILE_TEAM_NAME = 'Lag </script><img src=x onerror=alert(1)>';
 
 export const live = {
+  display, formatDateTime, formatTime,
   clubAssets,
   gw: 1,
   live: {
@@ -416,9 +427,10 @@ export const live = {
   },
 };
 
-export const liveEmpty = { clubAssets, gw: null, live: null };
+export const liveEmpty = { display, formatTime, formatDateTime, clubAssets, gw: null, live: null };
 
 export const news = {
+  display, formatDateTime,
   formatDay,
   formatTime,
   aiEnabled: true,
@@ -437,6 +449,7 @@ export const news = {
 // Uten nøkkel og uten feed-svar: ingen AI-punkter, tom saksliste,
 // og en lenke som ikke er http(s) (safeLink skal blokkere den).
 export const newsEmpty = {
+  display, formatDateTime,
   formatDay,
   formatTime,
   aiEnabled: false,
@@ -483,6 +496,7 @@ const priceForecast = {
 };
 
 export const transfers = {
+  display, formatDateTime,
   title: 'Overganger',
   clubAssets,
   formatSigned: (n) => String(n),
@@ -542,6 +556,7 @@ export const transfers = {
 };
 
 export const transfersEmpty = {
+  display, formatDateTime, formatTime,
   title: 'Overganger',
   clubAssets,
   formatSigned: (n) => String(n),
@@ -562,6 +577,7 @@ export const transfersEmpty = {
 };
 
 export const transfersPending = {
+  display, formatDateTime, formatTime,
   title: 'Overganger',
   clubAssets,
   formatSigned: (n) => String(n),
@@ -591,6 +607,7 @@ const luckPlayer = (id, name, teamCode, goals, xg, assists, xa, luck) =>
   ({ id, name, teamCode, goals, xg, assists, xa, luck });
 
 export const insights = {
+  display, formatDateTime, formatTime,
   title: 'Innsikt',
   clubAssets,
   formatSigned,
@@ -711,6 +728,7 @@ export const badges = [
 ];
 
 export const insightsEmpty = {
+  display, formatDateTime, formatTime,
   title: 'Innsikt',
   clubAssets,
   formatSigned,

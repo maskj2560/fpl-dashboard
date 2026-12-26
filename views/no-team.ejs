@@ -1,10 +1,7 @@
 <section class="empty-state">
-  <h1>Sett FPL_TEAM_ID for å se laget ditt</h1>
-  <p>
-    Denne siden trenger team-ID-en din. Finn den ved å logge inn på
-    fantasy.premierleague.com og gå til «Points» — tallet i adressen er ID-en:
-    <code>/entry/<strong>DIN_ID</strong>/event/1</code>.
-  </p>
-  <p>Lokalt: legg <code>FPL_TEAM_ID=dinId</code> i <code>.env</code>. I produksjon: sett variabelen i Coolify og redeploy.</p>
-  <p><a href="/" class="btn-link">Til dashbordet</a></p>
+  <h1>Koble til laget ditt</h1>
+  <p>Åpne «Points» i Fantasy Premier League. Tallet etter <code>/entry/</code> i adressen er lagets ID.</p>
+  <p>Den som drifter appen, må sette <code>FPL_TEAM_ID</code> på serveren til dette tallet og starte appen på nytt.</p>
+  <p><a href="/spillere" class="action">Se alle spillere</a></p>
+  <p><a href="/" class="btn-link">Til oversikten</a></p>
 </section>

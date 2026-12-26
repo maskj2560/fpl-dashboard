@@ -1,42 +1,92 @@
-<section class="page-head">
-  <h1>Live<% if (gw) { %> — Runde <%= gw %><% } %></h1>
-  <p class="dim">
-    <%# nextKickoffText er formatert med formatDay + formatTime, nøyaktig som
-        liveStatusText() i app.js — klienten rendrer fra JSON-beholderen straks
-        siden lastes, og ulike strenger ville gitt et synlig blaff. %>
-    <span id="live-status" role="status"><%= live && live.anyLive
+<%
+  const n = locals.display?.number ?? (v => v ?? '–');
+  const value = v => v == null ? 'Ukjent' : n(v);
+  const data = live ?? {};
+  const bonus = data.totalLive != null && data.totalReported != null ? data.totalLive - data.totalReported : 0;
+  const summary = data.bookedNet != null ? 'Bokførte poeng etter trekk'
+    : data.checked ? 'Beregnet fra spillerpoeng' : 'Anslåtte lagpoeng' + (bonus > 0 ? ' (+' + n(bonus) + ' i bonus)' : '');
+  const liveSources = (data.sources ?? []).filter(s => s.family === 'live' && s.gw === data.gameweek);
+  const observedAt = liveSources.map(s => s.fetchedIso).filter(Boolean).sort()[0];
+%>
+<section class="page-head round-head">
+  <h1>Live<% if (gw) { %> <span>runde <%= n(gw) %></span><% } %></h1>
+  <p class="round-status">
+    <span class="pulse<%= data.anyLive ? ' pulse-on' : '' %>" id="live-pulse" aria-hidden="true"></span>
+    <span id="live-status" role="status"><%= data.anyLive
       ? 'Kamper pågår'
-      : (typeof nextKickoffText !== 'undefined' && nextKickoffText
-        ? 'Ingen kamper pågår — neste avspark ' + nextKickoffText
-        : 'Ingen kamper pågår akkurat nå') %></span>
-    <span class="pulse<%= live && live.anyLive ? ' pulse-on' : '' %>" id="live-pulse" aria-hidden="true"></span>
-    · <span id="live-updated">Sist oppdatert <%= new Date().toLocaleTimeString('nb-NO') %></span>
+      : data.checked ? 'Runden er ferdigbehandlet av FPL'
+        : data.finished ? 'Kampene er ferdige. Oppgjøret pågår.'
+          : locals.nextKickoffText ? 'Ingen kamper pågår — neste avspark ' + nextKickoffText
+            : 'Ingen kamper pågår akkurat nå' %></span>
   </p>
+  <p class="dim" id="live-updated" role="status"><%= observedAt
+    ? 'Spillerpoeng hentet ' + formatDateTime(observedAt)
+    : 'Tidspunkt for spillerpoeng er ukjent' %></p>
 </section>
 
-<div id="live-root" data-img-version="<%= typeof clubAssets !== 'undefined' ? clubAssets.version : '' %>">
-  <% if (!live || !live.gameweek) { %>
-    <section class="card"><p class="empty">Ingen aktiv runde. Live-visningen våkner av seg selv når første kamp i runden sparkes i gang.</p></section>
-  <% } else { %>
-    <div class="stat-strip">
-      <div class="stat"><span class="stat-val" id="live-total" aria-live="polite"><%= live.totalLive ?? '–' %></span><span class="stat-lbl">Mine live-poeng</span></div>
-    </div>
-    <div class="grid">
-      <section class="card">
-        <h2><span class="h2-title">Mine spillere</span><span class="dim" id="live-count-players"><%= live.myPlayers.length %></span></h2>
-        <div class="table-scroll"><table class="data sortable" id="live-players" data-sortable><caption class="sr-only">Mine spillere denne runden</caption>
-          <thead><tr><th scope="col" data-type="text" aria-sort="none">Spiller</th><th scope="col" data-type="num" class="num" aria-sort="none">Min</th><th scope="col" data-type="num" class="num" aria-sort="none">Poeng</th><th scope="col" data-type="num" class="num" aria-sort="none">Bonus</th><th scope="col" data-type="num" class="num" aria-sort="none">Effektivt</th></tr></thead>
-          <tbody></tbody>
-        </table></div>
-        <p class="hint">Bonus estimeres fra BPS til FPL publiserer den — hold over tallet for kilden. Publisert bonus ligger allerede i poengsummen, estimert gjør ikke. Klikk en kolonne for å sortere.</p>
+<div id="live-root" data-img-version="<%= locals.clubAssets?.version ?? '' %>" data-scope="<%= locals.liveScope ?? '' %>">
+  <p class="empty" id="live-no-round"<% if (data.gameweek) { %> hidden<% } %>>Ingen aktiv runde.</p>
+  <div id="live-round"<% if (!data.gameweek) { %> hidden<% } %>>
+    <section class="round-score" aria-label="Lagpoeng">
+      <div class="round-score-main">
+        <span id="live-total-label"><%= summary %></span>
+        <span class="stat-val" id="live-total" aria-live="polite"><%= value(data.bookedNet ?? data.totalLive) %></span>
+      </div>
+      <dl class="round-score-compare">
+        <div><dt>Rapportert med spillerfaktor</dt><dd id="live-reported"><%= value(data.totalReported) %></dd></div>
+        <div><dt>Overgangstrekk</dt><dd id="live-cost"><%= value(data.transferCost) %></dd></div>
+      </dl>
+      <p class="hint" id="live-coverage"><% if (data.coverage?.expected != null) { %><%= n(data.coverage.observed) %> av <%= n(data.coverage.expected) %> spillere med poenggrunnlag.<% } %></p>
+      <p class="source-warning" id="live-reconciliation"<% if (!data.checked || data.bookedNet != null) { %> hidden<% } %>>FPL har ferdigbehandlet runden. Vi har ikke kunnet avstemme lagpoengene mot FPLs oppgjør.</p>
+      <p class="source-warning" id="live-source-warning" role="status"<% if (!liveSources.some(s => s.stale || s.error)) { %> hidden<% } %>>Eldre eller ufullstendige spillerpoeng.</p>
+    </section>
+
+    <div class="round-live-layout">
+      <section class="home-section round-live-team">
+        <h2>Mine spillere <span class="round-count" id="live-count-players"><%= data.myPlayers?.length ?? 0 %></span></h2>
+        <p class="hint" id="live-bonus-guide"<% if (!data.myPlayers?.length) { %> hidden<% } %>>Bonus ført av FPL inngår i Poeng. Anslått bonus legges til i Bidrag, der kapteinsfaktoren også teller.<span class="live-instruction"> Åpne en spiller for å se regnestykket.</span></p>
+        <p class="empty" id="live-no-players"<% if (data.myPlayers?.length) { %> hidden<% } %>>Troppen er utilgjengelig for denne runden.</p>
+        <div id="live-player-scroll"<% if (!data.myPlayers?.length) { %> hidden<% } %>>
+          <table class="data sortable round-player-table" id="live-players" data-sortable aria-describedby="live-bonus-guide">
+            <caption class="sr-only">Mine spillere denne runden</caption>
+            <thead><tr>
+              <th scope="col" data-type="text" aria-sort="none"><button type="button" class="player-sort live-sort" disabled>Spiller</button></th>
+              <th scope="col" data-type="num" class="num" aria-sort="none"><button type="button" class="player-sort live-sort" disabled aria-label="Minutter">Min</button></th>
+              <th scope="col" data-type="num" class="num" aria-sort="none"><button type="button" class="player-sort live-sort" disabled>Poeng</button></th>
+              <th scope="col" data-type="num" class="num" aria-sort="none"><button type="button" class="player-sort live-sort" disabled>Bonus</button></th>
+              <th scope="col" data-type="num" class="num" aria-sort="none"><button type="button" class="player-sort live-sort" disabled>Bidrag</button></th>
+            </tr></thead>
+            <tbody>
+              <% for (const p of data.myPlayers ?? []) { %>
+                <tr data-player="<%= p.id %>" class="<%= p.onBench ? 'row-bench' : '' %>">
+                  <th scope="row" data-sort="<%= p.name %>"><strong><%= p.name %></strong><% if (p.isCaptain) { %> <span class="dim">Kaptein</span><% } %></th>
+                  <td class="num"><%= value(p.minutes) %></td><td class="num"><%= value(p.points) %></td>
+                  <td class="num"><%= value(p.bonusIncluded) %><% if (p.bonusIncluded != null) { %> ført<% } %></td><td class="num"><%= value(p.effective) %></td>
+                </tr>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
       </section>
-      <section class="card">
-        <h2><span class="h2-title">Kamper</span><span class="dim" id="live-count-matches"><%= live.matches.length %></span></h2>
-        <div class="scoreboard" id="live-matches"></div>
+      <section class="home-section">
+        <h2>Kamper <span class="round-count" id="live-count-matches"><%= data.matches?.length ?? 0 %></span></h2>
+        <div class="scoreboard" id="live-matches">
+          <% for (const m of data.matches ?? []) { %>
+            <div class="match"><span class="match-team"><%= m.home %></span>
+              <span class="match-score"><%= m.homeScore == null || m.awayScore == null ? '–' : n(m.homeScore) + '–' + n(m.awayScore) %></span>
+              <span class="match-team"><%= m.away %></span>
+              <span class="match-status"><%= m.finished ? 'Slutt' : m.started ? value(m.minutes) + ' min' : 'Venter' %></span>
+            </div>
+          <% } %>
+        </div>
       </section>
     </div>
-    <div class="grid" id="live-leagues"></div>
-    <%# Lagnavn kommer fra andre FPL-brukere: escape < så et navn med </script> ikke bryter ut av taggen. %>
-    <script id="live-data" type="application/json"><%- JSON.stringify(live).replace(/</g, '\\u003c') %></script>
-  <% } %>
+    <div id="live-leagues"></div>
+    <details class="sources" id="live-sources" hidden>
+      <summary>Kilder og tidspunkt</summary>
+      <ul></ul>
+    </details>
+  </div>
+  <%# Escape U+003C in data from FPL managers. %>
+  <script id="live-data" type="application/json"><%- JSON.stringify(data).replace(/</g, '\\u003c') %></script>
 </div>

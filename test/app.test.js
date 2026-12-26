@@ -108,7 +108,7 @@ for (const side of SIDER) {
 
     assert.ok(text.includes('<main id="innhold"'), 'hopp-lenkens mål mangler');
     assert.ok(!text.includes('Viser data fra'), 'stale-banneret skal ikke vises med fersk cache');
-    assert.ok(!text.includes('FPL oppdaterer'), '503-banneret skal ikke vises');
+    assert.ok(!text.includes('Vi får ikke hentet FPL-data'), '503-banneret skal ikke vises');
   });
 }
 
@@ -214,17 +214,21 @@ test('/sw.js er no-store og bærer asset-hashen', async () => {
 
 // ---- feiltilstander --------------------------------------------------------
 
-test('FPL 503 gir «FPL oppdaterer spillet» på sider og JSON på /api', async () => {
+test('FPL 503 gir «Vi får ikke hentet FPL-data nå» på sider og JSON på /api', async () => {
   served.fail('bootstrap-static/', 503);
   try {
     const side = await get('/');
     assert.equal(side.status, 503);
-    assert.ok(side.text.includes('FPL oppdaterer spillet'), '503-siden mangler overskriften');
+    assert.ok(side.text.includes('Vi får ikke hentet FPL-data nå'), '503-siden mangler overskriften');
+
+    const offline = await get('/offline');
+    assert.equal(offline.status, 200);
+    assert.doesNotMatch(offline.text, /Vi får ikke hentet FPL-data|Viser data fra|Appen startet|Kilder og tidspunkt/);
 
     clearCache();
     const api = await get('/api/brief.json');
     assert.equal(api.status, 503);
-    assert.match(JSON.parse(api.text).error, /oppdateres/);
+    assert.match(JSON.parse(api.text).error, /ikke hentet FPL-data/);
   } finally {
     served.clearFailures();
     clearCache();
@@ -232,7 +236,7 @@ test('FPL 503 gir «FPL oppdaterer spillet» på sider og JSON på /api', async 
     // fplClient.js) — ellers ville neste side vist banneret.
     const frisk = await get('/');
     assert.equal(frisk.status, 200);
-    assert.ok(!frisk.text.includes('FPL oppdaterer'));
+    assert.ok(!frisk.text.includes('Vi får ikke hentet FPL-data'));
   }
 });
 

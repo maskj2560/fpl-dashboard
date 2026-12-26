@@ -371,7 +371,7 @@ test('503 fra FPL gir 503 og egen feilmelding på /api-sti', () => {
   handler(updatingError(), { path: '/', originalUrl: '/api/brief.json' }, res, () => {});
   assert.equal(res.statusCode, 503);
   assert.deepEqual(res.body, {
-    error: 'FPL-API-et oppdateres — prøv igjen om noen minutter.',
+    error: 'Vi får ikke hentet FPL-data nå. Prøv igjen om noen minutter.',
   });
 });
 
@@ -382,8 +382,8 @@ test('503 fra FPL gir 503 og forklarende side i nettleseren', () => {
   const errorView = res.renderCalls.find((c) => c.view === 'error');
   assert.ok(errorView, 'error-viewet ble ikke rendret');
   assert.equal(errorView.locals.code, 503);
-  assert.equal(errorView.locals.heading, 'FPL oppdaterer spillet');
-  assert.match(errorView.locals.message, /prøv igjen om noen minutter/);
+  assert.equal(errorView.locals.heading, 'Vi får ikke hentet FPL-data nå');
+  assert.match(errorView.locals.message, /Prøv igjen om noen minutter/);
 });
 
 test('en vanlig feil gir fortsatt 500 og den generiske feilsiden', () => {

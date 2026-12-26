@@ -63,12 +63,12 @@ const PAIRS = [
   ['negative', 'surface', 4.5], ['negative', 'surface-2', 4.5],
   ['warn-text', 'warn-bg', 4.5],
   ['topbar-text', 'topbar-bg', 4.5], ['topbar-dim', 'topbar-bg', 4.5], ['accent-ink', 'accent', 4.5],
-  ['hero-text', 'hero-from', 4.5], ['hero-text', 'hero-to', 4.5], ['hero-dim', 'hero-from', 4.5], ['hero-dim', 'hero-to', 4.5],
-  // QA-funn 3 (v1.12.1): lenker på hero-gradienten fikk --accent-text (1,85:1 i lyst tema).
-  ['hero-link', 'hero-from', 4.5], ['hero-link', 'hero-to', 4.5],
-  ['fdr-ink-light', 'fdr-1', 3], ['fdr-ink-dark', 'fdr-2', 3], ['fdr-ink-dark', 'fdr-3', 3],
+  ['hero-text', 'pitch-stripe-a', 4.5], ['hero-text', 'pitch-stripe-b', 4.5], ['hero-dim', 'pitch-stripe-a', 4.5], ['hero-dim', 'pitch-stripe-b', 4.5],
+  ['border-strong', 'bg', 3], ['border-strong', 'surface', 3], ['border-strong', 'surface-2', 3],
+  ['focus', 'topbar-bg', 3], ['focus', 'accent-soft', 3], ['accent-text', 'accent-soft', 4.5],
+  ['fdr-ink-light', 'fdr-1', 4.5], ['fdr-ink-dark', 'fdr-2', 4.5], ['fdr-ink-dark', 'fdr-3', 4.5],
   // QA-funn 11 (v1.12.1): FDR-4 bærer 12 px-tekst («COV (h)»), ikke bare farge — 4,5.
-  ['fdr-ink-light', 'fdr-4', 4.5], ['fdr-ink-light', 'fdr-5', 3],
+  ['fdr-ink-light', 'fdr-4', 4.5], ['fdr-ink-light', 'fdr-5', 4.5],
   ['focus', 'bg', 3], ['focus', 'surface', 3],
 ];
 
@@ -120,10 +120,11 @@ test('style.css: orddeling er manuell i brødtekst og av i statistikkortene', ()
   assert.match(block('.num'), /white-space: nowrap/);
 });
 
-test('style.css: tabellboksene har samme kantfade-mekanikk som menyen', () => {
-  assert.match(block('.table-scroll'), /mask-image: linear-gradient\(90deg/);
-  assert.match(css, /\.table-scroll\.table-fade-left \{ --fade-l: 28px; \}/);
-  assert.match(css, /\.table-scroll\.table-fade-right \{ --fade-r: 28px; \}/);
+test('style.css: kanthint viser retning uten å dempe celleinnhold eller fokus', () => {
+  assert.doesNotMatch(block('.table-scroll'), /mask-image|opacity:/);
+  assert.match(block('.table-scroll'), /border-inline: 2px solid transparent/);
+  assert.match(css, /\.table-scroll\.table-fade-left \{ border-left-color: var\(--border-strong\); \}/);
+  assert.match(css, /\.table-scroll\.table-fade-right \{ border-right-color: var\(--border-strong\); \}/);
 });
 
 // `table.data th` er mer spesifikk enn `.num`, så uten den egne regelen
@@ -169,22 +170,19 @@ test('style.css: duellen deler bredden på mobil i stedet for å scrolle', () =>
   assert.match(css, /\.duell-panel table\.data \{\s*width: 100%;\s*table-layout: fixed;\s*white-space: normal;/);
 });
 
-// QA-funn 3 (v1.12.1): «Abonner på kalender» i nedtellingskortet arvet den
-// globale lenkefargen — mørkegrønn på lilla gradient i lyst tema. Hero-en er
-// lilla i BEGGE temaer, så lenken får en egen token (grønn som topbar-logoen).
-test('style.css: lenker på hero-gradienten bruker --hero-link', () => {
-  assert.match(block('.hero a'), /color: var\(--hero-link\)/);
+test('kamp og kalendertekst får kontrast på hver sin bakgrunn', () => {
+  assert.match(block('.match-pitch'), /color: var\(--hero-text\)/);
+  assert.match(block('.match-pitch'), /var\(--pitch-stripe-a\).*var\(--pitch-stripe-b\)/);
+  assert.match(block('a'), /color: var\(--accent-text\)/);
 });
 
-// QA-funn 4 (v1.12.1): .chip { min-width: 7.5rem } × 4 + gap = 509 px i en
-// ~330 px bred bane på 390 px → 3-4-3 ble 2+1 / 2+2 / 2+1. På mobil deler
-// kortene raden likt og navnet får ellipse; benken (.bench) beholder wrap.
-test('style.css: oppstillingen holder radene hele på mobil', () => {
-  const mobile = css.slice(css.indexOf('@media (max-width: 480px)'));
-  assert.match(mobile, /\.pitch-row \{[^}]*flex-wrap: nowrap;/);
-  assert.match(mobile, /\.pitch-row \.chip \{[^}]*min-width: 0;/);
-  assert.match(mobile, /\.pitch-row \.chip \{[^}]*flex: 1 1 0;/);
-  assert.match(mobile, /\.pitch-row \.chip-name[^{]*\{[^}]*text-overflow: ellipsis;/);
+// Én linje per posisjonsgruppe og hele navn, med liste som alternativ.
+test('style.css: oppstillingen holder radene hele og alle spillere lesbare', () => {
+  assert.match(css, /\.lineup \.pitch-row \{[^}]*flex-wrap: nowrap;/);
+  assert.match(css, /\.lineup \.pitch-row \.chip \{[^}]*flex: 1 1 0;/);
+  assert.match(css, /\.lineup \.chip-name \{[^}]*overflow-wrap: anywhere;/);
+  assert.match(css, /:has\(#lineup-list:checked\) \.pitch-row \{[^}]*flex-direction: column;/);
+  assert.doesNotMatch(css, /\.pitch-row \.chip-name[^{]*\{[^}]*text-overflow: ellipsis;/);
 });
 
 // QA-funn 5 (v1.12.1): korthodet er flex uten wrap, og .h2-title { min-width: 0 }
@@ -207,7 +205,8 @@ test('style.css: webcal-adressen flyttes hel til neste linje før den deles', ()
 // «TOTALRANGERING». To fliser i bredden, den femte tar hele raden.
 test('style.css: statflisene står to i bredden på mobil, og en odde siste tar raden', () => {
   const mobile = css.slice(css.indexOf('@media (max-width: 480px)'));
-  assert.match(mobile, /\.stat-strip \{[^}]*minmax\(8\.5rem, 1fr\)/);
+  // Ved 320 px og dobbel skrift blir 8,5 rem (272 px) bredere enn selve raden (256 px).
+  assert.match(mobile, /\.stat-strip \{[^}]*minmax\(min\(100%, 8\.5rem\), 1fr\)/);
   assert.match(css, /\.stat-strip > \.stat:last-child:nth-child\(odd\) \{[^}]*grid-column: 1 \/ -1;/);
   assert.match(block('.stat-lbl'), /overflow-wrap: normal/);
 });
@@ -217,11 +216,11 @@ test('style.css: smale tabeller krymper til innholdet', () => {
   assert.match(block('table.data.data--fit'), /min-width: min\(100%, 30rem\)/);
 });
 
-// v1.13.2 (fiks 1): nav-en hadde 173 px av de 596 px den trenger på 390 px —
-// «FPLdashboard» + temabryteren spiste 217 px. Ordmerket kortes til «FPL».
-test('style.css: logoen kortes til FPL på mobil så menyen får plass', () => {
-  const mobile = css.slice(css.indexOf('@media (max-width: 480px)'));
-  assert.match(mobile, /\.wordmark span \{[^}]*display: none;/);
+test('mobilmenyen får egen bredde og reserverer plass under innhold og fokus', () => {
+  assert.match(css, /\.topbar nav \{[^}]*position: fixed;[^}]*grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/);
+  assert.match(css, /scroll-padding-block:[^;]*var\(--nav-safe\)/);
+  assert.match(block('body'), /padding-bottom: var\(--nav-safe\)/);
+  assert.match(css, /max-height: 27rem[\s\S]*?\.topbar nav \{ position: static/);
 });
 
 // v1.13.2 (fiks 6): 0.7rem = 11,2 px på th, .stat-lbl, .lbl, label, .status
@@ -253,5 +252,6 @@ test('style.css: managernavnet står på egen linje i ligatabellen på mobil', (
   assert.match(mobile, /\.manager \{[^}]*display: block;/);
   // De siste 8 pikslene: uten dette står «Totalt» klemt mot kortkanten
   // (tabellen ble 343 px i en 335 px bred boks).
-  assert.match(mobile, /table\.data td\.rang \{[^}]*padding-right: 1\.5rem;/);
+  assert.match(css, /--space-5: 1\.5rem;/);
+  assert.match(mobile, /table\.data td\.rang \{[^}]*padding-right: var\(--space-5\);/);
 });

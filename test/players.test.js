@@ -112,21 +112,21 @@ test('buildPlayerCard mapper hele payloaden til norske feltnavn', () => {
     nyttKilde: null,
     spillesjanse: null,
     stats: [
-      { navn: 'xGI', verdi: 0 },
+      { navn: 'xGI', verdi: null },
       { navn: 'Bonus', verdi: 5 },
-      { navn: 'BPS', verdi: 0 },
-      { navn: 'Gule', verdi: 0 },
-      { navn: 'Røde', verdi: 0 },
-      { navn: 'Straffebom', verdi: 0 },
-      { navn: 'ICT', verdi: 0 },
-      { navn: 'Drømmelag', verdi: 0 },
-      { navn: 'Verdi', verdi: 0 },
+      { navn: 'BPS', verdi: null },
+      { navn: 'Gule', verdi: null },
+      { navn: 'Røde', verdi: null },
+      { navn: 'Straffebom', verdi: null },
+      { navn: 'ICT', verdi: null },
+      { navn: 'Drømmelag', verdi: null },
+      { navn: 'Verdi', verdi: null },
     ],
     rangering: null,
     sesonger: [],
     klausuler: [],
     dodball: { straffer: 1, hjorner: null, frispark: null },
-    forsvar: { dc: 0, cbi: 0, rec: 0, tk: 0, per90: 0 },
+    forsvar: { dc: null, cbi: null, rec: null, tk: null, per90: null },
     sisteKamper: [
       {
         runde: 2,
@@ -318,7 +318,7 @@ test('buildDifferentials regner score = form × (6 − snitt-FDR) med én desima
   assert.deepEqual(row, {
     id: p.id,
     navn: p.web_name,
-    lag: { kort: 'MCI', kode: 43, navn: 'Man City' },
+    lag: { id: 13, kort: 'MCI', kode: 43, navn: 'Man City' },
     posKort: 'A',
     pris: '14.1',
     form: '4.0',
@@ -329,13 +329,8 @@ test('buildDifferentials regner score = form × (6 − snitt-FDR) med én desima
   });
 });
 
-test('buildDifferentials faller tilbake på FDR 3.5 for lag uten kamper i vinduet', () => {
-  const p = kandidat({ team: 12, form: '2.0' });
-
-  const [row] = tersklerFor([p]).get(5);
-
-  assert.equal(row.fdr3, '3.5');
-  assert.equal(row.score, '5.0'); // 2.0 × (6 − 3.5)
+test('buildDifferentials rangerer ikke lag uten observerte kamper', () => {
+  assert.deepEqual(tersklerFor([kandidat({ team: 12, form: '2.0' })]).get(5), []);
 });
 
 test('buildDifferentials sorterer på score og kutter på topp 10', () => {
@@ -469,7 +464,7 @@ describe('assemblePlayerCard', () => {
   const originalFetch = globalThis.fetch;
   let calls;
 
-  const bootstrap = { teams, elements: [el(), el({ id: 412, web_name: 'Foden' })] };
+  const bootstrap = { events: [{ id: 3, is_next: true, deadline_time: '2099-08-01T12:00:00Z' }], teams, elements: [el(), el({ id: 412, web_name: 'Foden' })] };
 
   beforeEach(() => {
     clear();
@@ -481,7 +476,8 @@ describe('assemblePlayerCard', () => {
   });
 
   function route(extra = []) {
-    const routes = [[/bootstrap-static\/$/, bootstrap], ...extra];
+    const routes = [[/bootstrap-static\/$/, bootstrap],
+      [/fixtures\/$/, [{ id: 11, event: 3, team_h: 12, team_a: 13, team_a_difficulty: 4 }]], ...extra];
     globalThis.fetch = async (url) => {
       calls.push(String(url));
       const hit = routes.find(([re]) => re.test(String(url)));
@@ -528,7 +524,7 @@ test('buildPlayerCard tar med forsvarsbidraget med delene og per 90', () => {
 
   // 339 av 652 spillere hadde ingen verdi 4. sep — nullene må være tall, ikke undefined.
   const uten = buildPlayerCard({ element: el(), teamsById, summary: { fixtures: [], history: [] } });
-  assert.deepEqual(uten.forsvar, { dc: 0, cbi: 0, rec: 0, tk: 0, per90: 0 });
+  assert.deepEqual(uten.forsvar, { dc: null, cbi: null, rec: null, tk: null, per90: null });
 });
 
 // ---- v1.14.0 (T6): statrad per posisjon, rank, sesonger, nyhetskilde -------

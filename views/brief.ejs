@@ -7,122 +7,148 @@
     return esc(text).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   }
 %>
-<section class="page-head">
-  <h1>Rundebrief</h1>
+<header class="page-head brief-heading">
+  <div><h1>Rundebrief</h1>
   <% if (brief.gameweek) { %>
-    <p class="dim"><span class="gw-badge"><%= brief.gameweek.name %></span> · Deadline <strong><%= brief.gameweek.deadlineFormatted %></strong></p>
+    <p><strong><%= brief.gameweek.name %></strong> / Frist <time datetime="<%= brief.gameweek.deadline %>"><%= brief.gameweek.deadlineFormatted %></time></p>
+  <% } else { %>
+    <p><%= locals.roundContext?.ended ? 'Ingen kommende frist.' : 'Vi venter på en bekreftet frist.' %> <a href="/">Til oversikten</a></p>
   <% } %>
-  <% if (typeof calendarUrl !== 'undefined' && calendarUrl) { %>
-    <p class="hero-links"><a href="<%= calendarUrl %>">Abonner på kalender</a> <span class="hero-links-hint">— alle deadlines og troppens kamper, eller lim inn <code><%= calendarUrl %></code> i kalenderappen</span></p>
+  </div>
+  <% if (locals.calendarUrl) { %>
+    <div class="calendar-options">
+      <a href="<%= calendarUrl %>">Abonner på frister og kamper</a>
+      <details class="hint-details">
+        <summary>Vis adresse</summary>
+        <p>Lim inn denne adressen som abonnement i kalenderappen.</p>
+        <code><%= calendarUrl %></code>
+      </details>
+    </div>
   <% } %>
-</section>
+</header>
+<%- include('partials/round-expiry', { path: '/brief', sourceRound: brief.mine?.basis?.sourceGw }) %>
 
 <% if (typeof deadlineCheck !== 'undefined' && deadlineCheck) {
   // Samme innhold som Discord-meldingen (deadlineCheckText) — kortet er alltid synlig.
-  const FUNN_LABEL = { kaptein: 'Kaptein', vise: 'Visekaptein', ute: 'Ute', tvilsom: 'Tvilsom', blank: 'Uten kamp', klausul: 'Låneklausul' };
-  const FUNN_CLASS = { kaptein: 'status-i', vise: 'status-i', ute: 'status-i', tvilsom: 'status-d', blank: 'status-i', klausul: 'status-i' };
+  const FUNN_LABEL = { kaptein: 'Kaptein', vise: 'Visekaptein', ute: 'Ute', tvilsom: 'Tvilsom', blank: 'Uten kamp', klausul: 'Låneklausul', klubb: 'Klubb ukjent', uavklart: 'Uavklart' };
+  const FUNN_CLASS = { kaptein: 'status-i', vise: 'status-i', ute: 'status-i', tvilsom: 'status-d', blank: 'status-i', klausul: 'status-i', klubb: 'status-d', uavklart: 'status-d' };
   const ft = deadlineCheck.footer.freeTransfers == null ? 'ukjent' : deadlineCheck.footer.freeTransfers;
-  const chip = deadlineCheck.footer.activeChip ? (CHIP_LABELS[deadlineCheck.footer.activeChip] ?? deadlineCheck.footer.activeChip) : 'ingen';
+  const chip = deadlineCheck.footer.activeChip ? (CHIP_LABELS[deadlineCheck.footer.activeChip] ?? deadlineCheck.footer.activeChip) : 'ikke bekreftet';
 %>
-  <section class="card card-wide" id="lagsjekk">
+  <section class="card card-wide" id="lagsjekk" data-expiring>
     <h2>
       <span class="h2-title">Lagsjekk</span>
       <span class="dim"><%= deadlineCheck.gwName %></span>
     </h2>
+    <% if (deadlineCheck.warning) { %><p class="source-warning"><%= deadlineCheck.warning %>.</p><% } %>
+    <p class="hint">Grunnlag: <%= deadlineCheck.basis %>. FPL publiserer nye roller etter fristen.</p>
+    <%- include('partials/sources', { families: ['picks','transfers','fixtures'] }) %>
     <% if (deadlineCheck.ok) { %>
-      <p class="lagsjekk-ok"><span class="status status-best">Alt klart</span> Ingen skadde, suspenderte, kampløse eller låneklausul-rammede startere — kaptein og vise er tilgjengelige.</p>
+      <p class="lagsjekk-ok"><span class="status status-best">Alt klart</span> Ingen utslag i sjekken av startere, kaptein og visekaptein.</p>
     <% } else { %>
       <ul class="rec-list lagsjekk-liste">
-        <% for (const f of deadlineCheck.findings) { %>
+        <% for (const f of display.byPlayer(deadlineCheck.findings)) { %>
           <li>
-            <span class="status <%= FUNN_CLASS[f.type] ?? '' %>"><%= FUNN_LABEL[f.type] ?? f.type %></span>
-            <strong><%= f.player.name %></strong>
-            <%- include('partials/club-badge', { team: { short_name: f.player.teamShort, code: f.player.teamCode } }) %>
-            <span class="dim"><%= f.type === 'blank' || f.type === 'klausul' ? '' : 'er ' %><%= f.detail %></span>
+            <div>
+              <strong><%= f.player.name %></strong>
+              <%- include('partials/club-badge', { team: { short_name: f.player.teamShort, code: f.player.teamCode } }) %>
+              <% for (const type of f.types) { %>
+                <span class="status <%= FUNN_CLASS[type] ?? '' %>"><%= FUNN_LABEL[type] ?? type %></span>
+              <% } %>
+              <% for (const line of f.details) { %><span class="dim"><%= line %></span><% } %>
+            </div>
+            <div>
+              <a href="/lag#<%= f.player.id ? 'spiller-' + f.player.id : 'oppstilling' %>">Se i laget</a>
+              <% if (f.player.id) { %><a href="/overganger?ut=<%= f.player.id %>#planlegger">Vurder bytte<span class="sr-only"> for <%= f.player.name %></span></a><% } %>
+            </div>
           </li>
         <% } %>
       </ul>
     <% } %>
-    <p class="hint">Gratisbytter igjen: <%= ft %> (<%= deadlineCheck.footer.transfersMade %> brukt) · Chip: <%= chip %> · Grunnlag: <%= deadlineCheck.basis %> — FPL viser ikke det nye laget før deadline.</p>
+    <p class="hint">Gratisbytter igjen: <%= ft %>. Utførte bytter: <%= deadlineCheck.footer.transfersMade ?? 'ukjent' %>. Chip: <%= chip %>.</p>
+    <div class="actions"><a class="action" href="/lag">Se mitt lag</a>
+      <% if (brief.mine) { %><a href="#anbefalinger">Vurder kaptein og bytter</a><% } %>
+    </div>
   </section>
 <% } else if (typeof deadlineCheckFailed !== 'undefined' && deadlineCheckFailed) { %>
   <%# Uten team-id skal kortet være borte, men når hentingen glapp skal det si
       fra: et kort som forsvinner uten forklaring leses som «alt er i orden». %>
   <section class="card card-wide" id="lagsjekk">
     <h2><span class="h2-title">Lagsjekk</span></h2>
-    <p class="empty">Lagsjekken er utilgjengelig akkurat nå — prøv igjen om litt.</p>
+    <p class="empty">Kunne ikke gjennomføre lagsjekken. <a href="/lag">Se siste tilgjengelige lag</a>.</p>
   </section>
+<% } else if (locals.hasTeamId) { %>
+  <p id="lagsjekk">Lagsjekken trenger en bekreftet frist og et publisert lag. <a href="/lag">Se siste oppstilling</a></p>
+<% } else { %>
+  <p class="hint"><a href="/lag">Koble til laget ditt</a> for å se personlige forslag.</p>
 <% } %>
 
+<% if (brief.mine) { %>
+  <%- include('partials/recommendations', { advice: brief.mine, round: brief.gameweek?.id }) %>
+<% } %>
 <% if (typeof aiBrief !== 'undefined' && aiBrief?.text) { %>
-  <section class="card card-wide card-ai">
+  <section class="card card-wide card-ai" data-expiring>
     <h2>
       <span class="h2-title"><span class="ai-badge">AI</span> Rundebrief</span>
-      <span class="dim">generert <%= new Date(aiBrief.generatedAt).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' }) %></span>
+      <span class="dim">Oppdatert <%= formatDateTime(aiBrief.generatedAt) %></span>
     </h2>
     <% for (const line of aiBrief.text.split('\n')) { %>
       <% if (/^#{1,3}\s/.test(line)) { %>
-        <h3 class="sub-head"><%- bold(line.replace(/^#{1,3}\s*/, '')) %></h3>
+        <h3 class="sub-head"><%- bold(display.reason(line).replace(/^#{1,3}\s*/, '')) %></h3>
       <% } else if (line.trim()) { %>
         <%# Punktmarkør krever mellomrom etter seg — ellers spises første * i «**Navn**» (QA-funn 8). %>
-        <p><%- bold(line.replace(/^[-*]\s+/, '• ')) %></p>
+        <p><%- bold(display.reason(line).replace(/^[-*]\s+/, '• ')) %></p>
       <% } %>
     <% } %>
   </section>
 <% } %>
 
+<% if (brief.gameweek) { %>
+<section class="home-section" data-expiring>
+<h2>På tvers av alle lag</h2>
 <div class="grid">
   <section class="card">
-    <h2>Skader og suspensjoner (høyt eide)</h2>
-    <% if (brief.injuries.length === 0) { %><p class="empty">Ingen viktige skader meldt.</p><% } else { %>
+    <h2>Skader og suspensjoner</h2>
+    <% if (brief.injuries.length === 0) { %><p class="empty">Ingen flagg i utvalget med minst 5 % eierandel.</p><% } else { %>
       <ul class="rec-list"><% for (const i of brief.injuries) { %>
-        <li><strong><%= i.name %></strong> <%- include('partials/club-badge', { team: { short_name: i.team, code: i.teamCode } }) %> <span class="dim">eid <%= i.ownership %> %</span><ul class="reasons"><li><%= i.news %></li></ul></li>
+        <li><strong><%= i.name %></strong> <%- include('partials/club-badge', { team: { short_name: i.team, code: i.teamCode } }) %> <span class="dim">eid <%= display.number(i.ownership) %> %</span>
+          <p><%= i.detail ?? i.news %></p>
+          <% if (i.detail && i.news !== 'Ingen detaljer') { %><p class="dim">FPL<%= i.reported ? ' ' + i.reported : ' uten dato' %> · <%= i.news %></p><% } %>
+        </li>
       <% } %></ul>
     <% } %>
   </section>
   <section class="card">
     <h2>Kapteinskandidater globalt</h2>
+    <% if (brief.captainsCriterion === 'ep_next') { %><p>Ingen positive formtall. Vi bruker FPLs poenganslag.</p><% } %>
+    <% if (brief.stalePlayers) { %><p>Vi venter på ferske spillerdata før vi rangerer kapteiner.</p>
+    <% } else if (!brief.captains.length) { %><p>Vi mangler grunnlag for en rangering denne runden.</p><% } %>
     <ol class="rec-list"><% for (const c of brief.captains) { %>
-      <li><a href="/spillere?sok=<%= encodeURIComponent(c.name) %>"><strong><%= c.name %></strong></a> <%- include('partials/club-badge', { team: { short_name: c.team, code: c.teamCode } }) %> <span class="dim">form <%= c.form %> · eid <%= c.ownership %> %<% if (c.avgFdr != null) { %> · FDR <%= c.avgFdr.toFixed(1) %><% } %></span></li>
+      <li><a href="/spillere?sok=<%= encodeURIComponent(c.name) %>"><strong><%= c.name %></strong></a>
+        <%- include('partials/club-badge', { team: { short_name: c.team, code: c.teamCode } }) %>
+        <% if (c.tied) { %>Delt plass<% } %>
+        <p class="dim"><%= brief.captainsCriterion === 'ep_next' ? 'Anslag ' + display.number(c.epNext) : 'Form ' + display.number(c.form) %>,
+        eid av <%= display.number(c.ownership) %> %, FDR <%= display.one(c.avgFdr) %><%= c.matchCount > 1 ? ' over ' + c.matchCount + ' kamper' : '' %>.</p>
+      </li>
     <% } %></ol>
-    <p class="hint">FDR = FPLs vanskelighetsgrad for kampprogrammet, 1 (lett) til 5 (vanskelig).</p>
+    <p class="hint">Minst 15 % eierandel. FDR er FPLs vanskelighetsgrad for kampprogrammet, 1 (lett) til 5 (vanskelig).</p>
   </section>
 </div>
 
-<section class="card card-wide">
+</section>
+<section class="home-section brief-fixtures">
   <h2>Kamper i runden</h2>
-  <% if (brief.fixturesByDay.length === 0) { %><p class="empty">Ingen kamper funnet i denne runden ennå. Kampprogrammet legges ut av FPL noen dager før deadline.</p><% } %>
+  <% if (brief.fixturesComplete === false) { %><p class="source-warning">Kampprogrammet er ufullstendig. Flere kamper kan komme.</p><% } %>
+  <% if (brief.fixturesByDay.length === 0) { %><p class="empty">Vi har ingen bekreftede kamper å vise.</p><% } %>
   <div class="grid">
     <% for (const d of brief.fixturesByDay) { %>
       <div>
         <h3 class="sub-head"><%= d.day %></h3>
         <ul class="fixture-list">
-          <% for (const m of d.matches) { %><li class="fixture-row"><span class="num fixture-time"><%= m.kickoff %></span> <%- include('partials/club-badge', { team: { short_name: m.home, code: m.homeCode } }) %> – <%- include('partials/club-badge', { team: { short_name: m.away, code: m.awayCode } }) %></li><% } %>
+          <% for (const m of d.matches) { %><li class="fixture-row"><span class="num fixture-time"><%= m.kickoff %></span> <%- include('partials/club-badge', { team: { short_name: m.home, code: m.homeCode } }) %> <span>mot</span> <%- include('partials/club-badge', { team: { short_name: m.away, code: m.awayCode } }) %></li><% } %>
         </ul>
       </div>
     <% } %>
   </div>
 </section>
-
-<% if (brief.mine) { %>
-  <div class="grid">
-    <section class="card">
-      <h2>Mine kapteinsvalg</h2>
-      <% if (brief.mine.captains.length === 0) { %><p class="empty">Ingen kandidater denne runden.</p><% } else { %>
-      <ol class="rec-list"><% for (const c of brief.mine.captains) { %>
-        <li><strong><%= c.player.web_name %></strong><ul class="reasons"><% for (const r of c.reasons) { %><li><%= r %></li><% } %></ul></li>
-      <% } %></ol>
-      <% } %>
-    </section>
-    <section class="card">
-      <h2>Mine transferkandidater</h2>
-      <% if (brief.mine.transfers.length === 0) { %><p class="empty">Ingen åpenbare bytter.</p><% } else { %>
-        <% for (const t of brief.mine.transfers) { %>
-          <p class="transfer-out"><strong>Ut:</strong> <%= t.out.player.web_name %><% if (t.inn.length) { %> · <strong>Inn:</strong> <%= t.inn.map((k) => k.player.web_name).join(', ') %><% } %></p>
-        <% } %>
-      <% } %>
-    </section>
-  </div>
-<% } else { %>
-  <section class="card"><p class="empty">Sett <code>FPL_TEAM_ID</code> for å få kaptein- og transferforslag basert på din egen tropp.</p></section>
 <% } %>

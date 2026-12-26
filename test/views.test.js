@@ -12,10 +12,10 @@ function renderView(name, locals) {
 }
 
 const cases = [
-  ['dashboard', fx.dashboard, 'Neste deadline'],
+  ['dashboard', fx.dashboard, 'Frist fredag 21. august kl. 19:30'],
   ['dashboard', fx.dashboard, 'Kneskade – 25 % sjanse for spilletid'],
-  ['dashboard', fx.dashboardEmpty, 'Ingen kommende deadline'],
-  ['dashboard', fx.dashboardEmpty, 'Formtallene nullstilles'],
+  ['dashboard', fx.dashboardEmpty, 'Fristen er uavklart'],
+  ['dashboard', fx.dashboardEmpty, 'Ingen positive formtall'],
   ['dashboard', fx.dashboardEmpty, 'Ingen overganger er registrert'],
   ['team', fx.team, 'Marius XI'],
   ['team', fx.team, 'Ingen anbefaling'], // QA-funn 2: chip uten anbefaling får grå pille
@@ -25,15 +25,15 @@ const cases = [
   ['players', fx.players, 'Dødballtakere'],
   ['players', fx.playersNoDiff, 'Dødballtakere'],
   ['league', fx.league, 'Differensialer'],
-  ['league', fx.leagueEmpty, 'Fant ingen private miniligaer'],
+  ['league', fx.leagueEmpty, 'Fant ingen miniligaer for laget ditt'],
   ['league', fx.leagueNoRows, 'Ligatabellen er tom fram til første runde'],
   ['league', fx.leagueEmptyDiff, 'Differensialer'],
-  ['league', fx.league, 'Rival-radar'],
+  ['league', fx.league, 'Sammenlign med en rival'],
   ['league', fx.league, 'rival-select'],
   ['league', fx.league, 'Felles spillere'],
   ['league', fx.league, '+5'],
   ['league', fx.league, 'Kaptein-liga'],
-  ['league', fx.league, 'Tapt mot optimal'],
+  ['league', fx.league, 'Avvik fra beste'],
   ['league', fx.leagueCaptainsCapped, 'siste 10 ferdige rundene'],
   ['league', fx.league, 'Sesongutvikling'],
   ['league', fx.league, 'league-graph'],
@@ -43,7 +43,7 @@ const cases = [
   ['brief', fx.briefEmpty, 'Rundebrief'],
   ['live', fx.live, 'live-root'],
   ['live', fx.liveEmpty, 'Ingen aktiv runde'],
-  ['news', fx.news, 'FPL-nyheter'],
+  ['news', fx.news, '<h1>Nyheter</h1>'],
   ['news', fx.news, 'Liverpool vant 3–0 på Anfield.'],
   ['news', fx.newsEmpty, 'Fant ingen saker'],
   ['transfers', fx.transfers, 'Haaland'],
@@ -67,7 +67,7 @@ const cases = [
   ['404', {}, '404'],
   ['offline', {}, 'frakoblet'],
   ['error', { code: 500, heading: 'Noe gikk galt', message: null }, 'Noe gikk galt'],
-  ['error', { code: 503, heading: 'FPL oppdaterer spillet', message: 'Prøv igjen om noen minutter.' }, 'FPL oppdaterer spillet'],
+  ['error', { code: 503, heading: 'Vi får ikke hentet FPL-data nå', message: 'Prøv igjen om noen minutter.' }, 'Vi får ikke hentet FPL-data nå'],
 ];
 
 let n = 0;
@@ -91,7 +91,7 @@ const layoutLocals = (path) => ({
 // faktisk er ute etter — falt utenfor. «Nå» er den minst viktige og skjules.
 test('transfers.ejs merker Nå-kolonna i Prisgevinst', async () => {
   const html = await renderView('transfers', fx.transfers);
-  assert.match(html, /<th class="num col-now">Nå<\/th>/);
+  assert.match(html, /<th scope="col" class="num col-now">Nå<\/th>/);
   // Hodet, hver spillerrad og sumraden — ellers rakner kolonnetellinga.
   assert.ok(
     (html.match(/class="num[^"]* col-now"/g) || []).length >= 2,
@@ -127,11 +127,32 @@ test('news.ejs viser publiseringstidspunkt i appens datoformat, uten sekunder', 
     items: [{ ...fx.news.items[0], published: '2026-09-04T01:40:13Z' }],
   });
   assert.match(html, /fredag 4\. september kl\. 03:40/);
-  assert.doesNotMatch(html, /\d{2}:\d{2}:\d{2}/);
+  assert.match(html, /datetime="2026-09-04T01:40:13Z"/);
+  assert.doesNotMatch(html.replace(/<[^>]*>/g, ''), /\d{2}:\d{2}:\d{2}/);
 });
 
 // v1.13.2 (fiks 9): serveren skriver samme streng som klienten regner ut, ellers
 // blafrer teksten når app.js rendrer fra JSON-beholderen ved lasting.
+test('Kaptein-liga skiller manglende runder fra observerte nuller og viser avgrensningen', async () => {
+  const cl = fx.league.insights.captainLeague;
+  const rows = [
+    { ...cl.rows[0], sum: { points: 0, lost: 0, rounds: 2 } },
+    { ...cl.rows[1], sum: { points: 9, lost: 3, rounds: 1 }, missingGws: [1] },
+    { ...cl.rows[2], sum: { points: 0, lost: 0, rounds: 0 }, missingGws: [1, 2] },
+  ];
+  const html = await renderView('league', { ...fx.league, insights: {
+    ...fx.league.insights, partial: true, captainLeague: { ...cl, rows },
+  } });
+  const section = html.split('<h2>Kaptein-liga ')[1].split('</section>')[0];
+  const cells = section.split('<tbody>')[1].split('</tr>').map(row =>
+    row.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+  assert.match(cells[0], /2 av 2.* 0 0$/);
+  assert.match(cells[1], /1 av 2.*Mangler R1.* 9 −3$/);
+  assert.match(cells[2], /Nykommer FC.*0 av 2.*Ukjent Ukjent$/);
+  assert.doesNotMatch(section, /Sum over hele sesongen/);
+  assert.match(html, /Ufullstendige ligadata/);
+});
+
 test('live.ejs viser neste avspark mellom runder', async () => {
   const mellom = { ...fx.live, live: { ...fx.live.live, anyLive: false }, nextKickoffText: 'fredag 4. september kl. 21:00' };
   const html = await renderView('live', mellom);
@@ -146,7 +167,7 @@ test('live.ejs viser neste avspark mellom runder', async () => {
 test('brief.ejs viser tomtilstand når lagsjekken feilet', async () => {
   const html = await renderView('brief', { ...fx.brief, deadlineCheck: null, deadlineCheckFailed: true });
   assert.match(html, /id="lagsjekk"/);
-  assert.match(html, /Lagsjekken er utilgjengelig akkurat nå/);
+  assert.match(html, /Kunne ikke gjennomføre lagsjekken/);
 });
 
 test('brief.ejs skjuler Lagsjekk-kortet uten team-id', async () => {
@@ -164,13 +185,20 @@ test('league.ejs merker managernavnet så det kan brytes ned', async () => {
 
 // v1.13.2 (fiks 2): knappen som løfter rad-taket står under tabellen, før
 // tomtilstanden. Den er skjult til klienten finner skjulte treff.
-test('players.ejs har knappen som viser alle rader', async () => {
+test('players.ejs har knappen som viser flere rader', async () => {
   const html = await renderView('players', fx.players);
   assert.match(html, /<button type="button" id="players-more" class="btn-quiet" hidden>/);
   assert.ok(
     html.indexOf('id="players-more"') < html.indexOf('id="players-empty"'),
     'knappen skal stå før tomtilstanden',
   );
+});
+
+test('layout.ejs viser marsk.no i menyen også på en underside', async () => {
+  const html = await renderView('layout', layoutLocals('/spillere'));
+  const menu = html.match(/<div class="more-links">[\s\S]*?<\/div>/);
+  assert.ok(menu && menu[0].includes('href="https://marsk.no/" referrerpolicy="no-referrer" aria-label="Til marsk.no">marsk.no</a>'));
+  assert.ok(html.includes('class="wordmark" href="/"'));
 });
 
 test('layout.ejs gir tema-scriptet CSP-noncen', async () => {
@@ -224,15 +252,15 @@ test('alle ikon-knapper har aria-label', async () => {
 // «**Watkins** …» og etterlot «• *Watkins**» — fet-regexen fant aldri lukkingen.
 test('brief.ejs: en linje som starter rett på **fet** blir fet, ikke et punkt med stjerner', async () => {
   const html = await renderView('brief', fx.briefBoldFirst);
-  assert.ok(html.includes('<p><strong>Watkins</strong> (AVL, eid 5.4 %)'), 'fet skrift i linjestart mangler');
+  assert.ok(html.includes('<p><strong>Watkins</strong> (AVL, eid 5,4 %)'), 'fet skrift i linjestart mangler');
   assert.ok(!html.includes('• *'), 'stjerner lekker ut som punkttegn');
   assert.ok(html.includes('<p>• <strong>Haaland</strong>'), 'ekte punktlinje beholder punktet');
 });
 
 // QA-funn 10 (v1.12.1): Gevinst-kolonnen brukte '+' + formatPrice → «+0.2»,
 // mens prisendringskortet på samme side skriver «+0,1» (formatSigned).
-// Prisdelta har norsk komma (Marius' beslutning); absolutte priser beholder
-// punktum som resten av appen. Fixturen stubber formatSigned — bruk den ekte.
+// Prisdelta har norsk komma (Marius' beslutning); absolutte priser bruker også komma.
+// Fixturen stubber formatSigned — bruk den ekte.
 test('transfers.ejs: Gevinst i Prisgevinst-tabellen er et prisdelta med norsk komma', async () => {
   const html = await renderView('transfers', { ...fx.transfers, formatSigned });
   const table = html.slice(html.indexOf('Prisgevinst per spiller'));
@@ -271,13 +299,13 @@ test('layout.ejs har returlenke til marsk.no i hovedmenyen', async () => {
 });
 
 const NAV = [
-  ['/', 'Dashbord'],
+  ['/', 'Oversikt'],
   ['/spillere', 'Spillere'],
-  ['/lag', 'Lag'],
+  ['/lag', 'Mitt lag'],
   ['/overganger', 'Overganger'],
   ['/liga', 'Liga'],
   ['/innsikt', 'Innsikt'],
-  ['/brief', 'Brief'],
+  ['/brief', 'Rundebrief'],
   ['/live', 'Live'],
   ['/nyheter', 'Nyheter'],
 ];
@@ -285,35 +313,45 @@ const NAV = [
 for (const [path, label] of NAV) {
   test(`layout.ejs markerer «${label}» som aktiv side for ${path}`, async () => {
     const html = await renderView('layout', layoutLocals(path));
-    const marked = [...html.matchAll(/aria-current="page">([^<]+)</g)].map((m) => m[1]);
+    const marked = [...html.matchAll(/<a href="([^"]+)" aria-current="page">([\s\S]*?)<\/a>/g)].map(m => {
+      assert.equal(m[1], path);
+      return m[2].replace(/<[^>]*>/g, '').trim();
+    });
     assert.deepEqual(marked, [label], `${path}: feil aktiv nav-lenke`);
     assert.ok(!html.includes('&#34;page&#34;'), 'aria-current ble escapet');
   });
 }
 
-test('layout.ejs viser 503-banneret bare når spillet oppdateres', async () => {
+test('menyen har fem undersider før inngangen til marsk.no', async () => {
+  const html = await renderView('layout', layoutLocals('/liga'));
+  const details = html.match(/<details class="more-nav current">([\s\S]*?)<\/details>/)[1];
+  const links = [...details.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/g)];
+  assert.deepEqual(links.map(m => m[1]), ['/overganger', '/liga', '/innsikt', '/brief', '/nyheter', 'https://marsk.no/']);
+});
+
+test('layout.ejs viser 503-banneret bare når en kilde feiler', async () => {
   const uten = await renderView('layout', layoutLocals('/'));
   const med = await renderView('layout', { ...layoutLocals('/'), gameUpdating: true });
-  assert.ok(!uten.includes('FPL oppdaterer spillet'));
-  assert.ok(med.includes('FPL oppdaterer spillet'));
+  assert.ok(!uten.includes('Vi får ikke hentet FPL-data nå'));
+  assert.ok(med.includes('Vi får ikke hentet FPL-data nå'));
 });
 
 test('layout.ejs viser alderstak-banneret bare når staleSince er satt', async () => {
   const uten = await renderView('layout', layoutLocals('/'));
   const med = await renderView('layout', { ...layoutLocals('/'), staleSince: '14:05' });
   assert.ok(!uten.includes('Viser data fra'));
-  assert.ok(med.includes('Viser data fra 14:05'));
+  assert.ok(med.includes('Viser data fra kl. 14:05'));
 });
 
 // P0-1: uversjonerte asset-URL-er lot Cloudflare servere gammel CSS/JS etter
 // deploy. Layouten skal aldri referere /style.css eller /app.js uten ?v=.
 // P1-2: ingressen ber brukeren klikke på et lag — den skal ikke vises når
 // ingen liga har rader å klikke på.
-test('league.ejs skjuler klikk-ingressen når alle ligatabeller er tomme', async () => {
+test('league.ejs viser rivalvelger ved tilgjengelige rivaler', async () => {
   const tom = await renderView('league', fx.leagueNoRows);
   const full = await renderView('league', fx.league);
-  assert.ok(!tom.includes('Klikk på et lag'), 'ingressen vises på tom ligatabell');
-  assert.ok(full.includes('Klikk på et lag'), 'ingressen mangler når tabellen har rader');
+  assert.ok(!tom.includes('id="rival-select"'), 'rivalvelger på tom ligatabell');
+  assert.ok(full.includes('id="rival-select"'), 'rivalvelgeren mangler ved tilgjengelige rivaler');
 });
 
 // P2-5 og P2-6: uten tropp finnes verken poengsum, rank eller gameweek —
@@ -352,7 +390,7 @@ test('layout.ejs lenker manifest, apple-touch-icon og asset-versjon-meta', async
   assert.ok(html.includes('<link rel="manifest" href="/manifest.webmanifest?v=1">'), 'manifest-lenken mangler eller er uversjonert');
   assert.ok(html.includes('<link rel="apple-touch-icon" href="/img/apple-touch-icon.png?v=1">'), 'apple-touch-icon mangler');
   assert.ok(html.includes('<meta name="fpl-asset-version" content="a1b2c3d4">'), 'asset-versjon-meta mangler');
-  assert.ok(html.includes('<meta name="theme-color" content="#37003C">'), 'theme-color mangler');
+  assert.ok(html.includes('<meta name="theme-color" content="#091f20">'), 'theme-color mangler');
   assert.ok(html.includes('<meta name="mobile-web-app-capable" content="yes">'), 'mobile-web-app-capable mangler');
   assert.ok(html.includes('<meta name="apple-mobile-web-app-title" content="FPL">'), 'apple-mobile-web-app-title mangler');
 });
@@ -435,16 +473,17 @@ test('innsikt.ejs viser FPL-karrieren også før første runde', async () => {
   assert.ok(!none.includes('id="karriere"') && !none.includes('id="merkedager"'), 'kortene vises uten data');
 });
 
-test('innsikt.ejs viser låste merkedager grået', async () => {
+test('innsikt.ejs viser merkedager og vilkår uansett om de er opptjent', async () => {
   const html = await renderView('innsikt', { ...fx.insights, insights: { ...fx.insights.insights, career: fx.career, badges: fx.badges } });
   const tiles = html.match(/<li class="merke[^"]*"[^>]*>/g) ?? [];
   assert.equal(tiles.length, 4, 'fire fliser');
   assert.equal(tiles.filter((t) => t.includes('merke--laast')).length, 2, 'to låste');
-  assert.equal(tiles.filter((t) => t.includes('aria-disabled="true"')).length, 2, 'låste er aria-disabled');
+  assert.ok(tiles.every(t => !t.includes('aria-disabled')), 'merkedager er lesbare listeelementer');
+  assert.equal((html.match(/Ikke opptjent ennå/g) ?? []).length, 2);
   assert.ok(html.includes('Sesongbeste') && html.includes('Runde 2 · 78 p'), 'opptjent merke mangler detaljen');
   assert.ok(html.includes('Hundreklubben'), 'låst merke skal fortsatt vises');
   const opened = html.slice(html.indexOf('Sesongbeste') - 400, html.indexOf('Sesongbeste'));
-  assert.ok(!opened.includes('merke--laast'), 'opptjent merke er grået');
+  assert.ok(!opened.includes('merke--laast'), 'opptjent merke har egen visuell tilstand');
 });
 
 test('transfers.ejs viser prisendringene i natt med troppen først', async () => {
@@ -457,17 +496,17 @@ test('transfers.ejs viser prisendringene i natt med troppen først', async () =>
   const down = html.indexOf('Ned (1 av 5)');
   assert.ok(mine > 0 && up > mine && down > up, 'rekkefølgen skal være troppen, opp, ned');
   assert.ok(html.includes('Haaland'), 'Haaland mangler');
-  assert.ok(html.includes('14.0') && html.includes('14.1'), 'prisene mangler');
-  assert.ok(html.includes('Sjekkes hver time'), 'hintet mangler');
+  assert.ok(html.includes('14,0') && html.includes('14,1'), 'prisene mangler');
+  assert.ok(html.includes('FPL endrer priser om natten'), 'hintet mangler');
 });
 
 // v1.14.0 (T8): de globale ligaene /liga filtrerte bort.
-test('league.ejs viser dine plasseringer over ligatabellene og skjuler kortet uten data', async () => {
+test('league.ejs prioriterer valgt miniliga og viser globale plasseringer separat', async () => {
   const html = await renderView('league', fx.league);
   assert.ok(html.includes('id="plasseringer"'), 'kortet mangler');
   const plass = html.indexOf('id="plasseringer"');
-  const tabeller = html.indexOf('Ligatabell');
-  assert.ok(plass > 0 && tabeller > plass, 'kortet skal stå over ligatabellene');
+  const tabeller = html.indexOf('id="ligatabell"');
+  assert.ok(tabeller > 0 && plass > tabeller, 'miniligaen skal stå først');
   assert.ok(html.includes('Globalt') && html.includes('Norge'), 'norske navn mangler');
   assert.ok(html.includes('rank-down') && html.includes('rank-same'), 'trendpilene mangler');
   assert.ok(html.includes('35 %'), 'topp-prosenten mangler');
@@ -497,14 +536,17 @@ test('dashboard.ejs viser nyhetsdatoen i Ukens flagg', async () => {
 });
 
 // v1.14.0 (T5): forsvarsbidrag som kolonne — 313 av 652 spillere har verdi.
-test('players.ejs har DC-kolonna med data-dc på radene', async () => {
-  const html = await renderView('players', fx.players);
-  assert.match(html, /<th scope="col" data-type="num" class="num" aria-sort="none" title="Forsvarsbidrag[^"]*">DC<\/th>/, 'kolonneoverskriften mangler');
-  const dc = html.indexOf('>DC<');
-  const status = html.indexOf('>Status<');
-  assert.ok(dc > 0 && status > dc, 'DC skal stå før Status');
-  assert.match(html, /data-dc="34"/, 'raden mangler data-dc');
-  assert.match(html, /data-dc="0"/, 'spiller uten bidrag skal få 0, ikke tom verdi');
+test('players.ejs skiller ukjent forsvarsbidrag og null', async () => {
+  const html = await renderView('players', {
+    ...fx.players,
+    players: fx.players.players.map(player => player.id === 1
+      ? { ...player, defensive_contribution: 0 } : player),
+  });
+  assert.match(html, /data-column="dc" data-type="num"[^>]*><button[^>]*>Forsvarsbidrag<\//);
+  assert.match(html, /data-dc="0"/);
+  assert.match(html, /data-dc=""/);
+  assert.match(html, /<td class="num" data-sort="0">0<\/td>/);
+  assert.match(html, /<td class="num" data-sort="">–<\/td>/);
 });
 
 // v1.14.0 (T4): FPLs percentile_rank — «du var i topp X %» — per runde.
@@ -571,8 +613,13 @@ test('dashboard.ejs og brief.ejs viser kalenderlenken med webcal-adresse', async
   for (const [name, locals] of [['dashboard', fx.dashboard], ['brief', fx.brief]]) {
     const html = await renderView(name, locals);
     assert.ok(html.includes('href="webcal://fpl.marsk.no/kalender.ics"'), `${name}: webcal-lenken mangler`);
-    assert.ok(html.includes('Abonner på kalender'), `${name}: lenketeksten mangler`);
+    assert.ok(html.includes(name === 'brief' ? 'Abonner på frister og kamper' : 'Abonner på kalender'), `${name}: lenketeksten mangler`);
     assert.ok(html.includes('webcal://fpl.marsk.no/kalender.ics</code>'), `${name}: adressen til å lime inn mangler`);
+    if (name === 'brief') {
+      const heading = html.slice(0, html.indexOf('</header>'));
+      assert.match(heading, /<a href="webcal:[^"]+">Abonner på frister og kamper<\/a>/);
+      assert.ok(heading.indexOf('<details') > heading.indexOf('Abonner på frister og kamper'));
+    }
   }
   const none = await renderView('dashboard', fx.dashboardEmpty ?? { ...fx.dashboard, deadlineEvent: null, calendarUrl: null });
   assert.ok(!none.includes('Abonner på kalender'), 'kalenderlenken vises uten calendarUrl');
@@ -625,9 +672,9 @@ test('team.ejs navngir runden anbefalingene gjelder og forklarer ep_next-fallbac
       ],
     },
   });
-  assert.ok(html.includes('Anbefalinger for Runde 2'), 'runde-overskriften mangler');
-  assert.ok(html.includes('Ingen formdata ennå'), 'kriterielinja mangler');
-  assert.ok(html.includes('Forventet poeng (FPL) 4.0'), 'begrunnelsen mangler');
+  assert.ok(html.includes('Anbefalinger for runde 2'), 'runde-overskriften mangler');
+  assert.ok(html.includes('Ingen positive formtall'), 'kriterielinja mangler');
+  assert.ok(html.includes('Forventet poeng (FPL) 4,0'), 'begrunnelsen mangler');
 });
 
 test('team.ejs viser tomtilstand når ingen kapteinskandidater er spilleklare', async () => {
@@ -636,7 +683,7 @@ test('team.ejs viser tomtilstand når ingen kapteinskandidater er spilleklare', 
     recommendations: { ...fx.team.recommendations, captains: [] },
   });
   assert.ok(html.includes('Ingen aktuelle kapteiner'), 'tomtilstanden mangler');
-  assert.ok(!html.includes('Ingen formdata ennå'), 'kriterielinja skal ikke vises uten kandidater');
+  assert.ok(!html.includes('Ingen positive formtall'), 'kriterielinja skal ikke vises uten kandidater');
 });
 
 // ---- v1.3.1: klubbgrafikk ---------------------------------------------------
@@ -691,12 +738,10 @@ test('layout.ejs krediterer klubbmerker og drakter i footeren', async () => {
 
 // ---- v1.3.2: markup-kontrakter som app.js og feilsidene avhenger av -------
 
-test('dashboard.ejs: heroen har rundeetikett, deadline-dato og nedtelling med data-deadline + fire data-unit', async () => {
+test('dashboard.ejs: absolutt frist og stille timer har samme dato, også uten JS', async () => {
   const html = await renderView('dashboard', fx.dashboard);
-  assert.ok(html.includes('class="gw-badge">Runde 1<'), 'gw-badge mangler');
-  assert.match(html, /data-deadline="2026-08-21T17:30:00Z"/);
-  for (const u of ['d', 'h', 'm', 's']) assert.ok(html.includes(`data-unit="${u}"`), `data-unit=${u} mangler`);
-  assert.ok(html.includes('Neste deadline'));
+  assert.match(html, /Runde 1<\/strong>\s*<time datetime="2026-08-21T17:30:00Z">Frist fredag 21\. august kl\. 19:30<\/time>/);
+  assert.match(html, /role="timer" data-deadline="2026-08-21T17:30:00Z"/);
 });
 
 test('feilsidene (404, error, no-team) bruker empty-state og lenker tilbake til dashbordet', async () => {
@@ -710,22 +755,15 @@ test('feilsidene (404, error, no-team) bruker empty-state og lenker tilbake til 
   }
 });
 
-test('players.ejs: alle kolonneoverskrifter beholder data-type og aria-sort (sorteringskontrakten)', async () => {
+test('players.ejs har sorteringsknapper med datatyper og én startsortering på poeng', async () => {
   const html = await renderView('players', fx.players);
-  // Kun spillertabellens egen thead — differensial- og dødballtabellene under
-  // har sine egne overskrifter og sorteres ikke.
   const head = html.slice(html.indexOf('id="players-table"'), html.indexOf('</thead>'));
-  const ths = head.match(/<th[ >][^>]*>/g) ?? [];
-  // 13 fra v1.14.0 (DC). Modul 2 leser indeksen fra cellIndex, ikke en konstant,
-  // så en ny kolonne er trygg — men antallet står her som en bevisst kontrakt.
-  assert.equal(ths.length, 13, 'antall kolonner endret — app.js Modul 2 sorterer på indeks');
-  const [duell, ...sorterbare] = ths;
-  assert.match(duell, /data-nosort/, 'duell-kolonnen skal unntas sorteringen');
-  for (const th of sorterbare) {
-    assert.match(th, /data-type="(text|num)"/, th);
-    assert.match(th, /aria-sort="(none|ascending|descending)"/, th);
-  }
-  assert.equal((head.match(/aria-sort="descending"/g) ?? []).length, 1, 'nøyaktig én startsortering');
+  const headers = head.match(/<th scope="col"[^>]*><button[^>]*>[^<]+<\/button><\/th>/g) ?? [];
+  assert.equal(headers.length, 12);
+  assert.deepEqual(headers.slice(0, 4).map(th => th.match(/data-column="([^"]+)"/)[1]), ['name', 'price', 'points', 'status']);
+  for (const th of headers) assert.match(th, /data-type="(text|num)"/);
+  assert.equal(headers.filter(th => th.includes('aria-sort')).length, 1);
+  assert.match(headers[2], /aria-sort="descending"/);
 });
 
 // v1.8.3: kolonnehoder i sorterbare tabeller har scope=col, så skjermlesere
@@ -740,18 +778,17 @@ test('sorterbare kolonnehoder har scope=col og aria-sort', async () => {
     assert.ok(ths.length >= 5, `${navn}: fant for få kolonnehoder`);
     for (const th of ths) {
       assert.match(th, /scope="col"/, `${navn}: ${th}`);
-      if (!th.includes('data-nosort')) assert.match(th, /aria-sort="/, `${navn}: ${th}`);
+      if (navn === 'live' && !th.includes('data-nosort')) assert.match(th, /aria-sort="/, `${navn}: ${th}`);
     }
   }
 });
 
 // ---- v1.8.0: spiller-pakka ------------------------------------------------
 
-test('players.ejs har kort ingress — forklaringene ligger i tittelattributter', async () => {
+test('players.ejs viser forklaring av xG og xA i et tastaturtilgjengelig felt', async () => {
   const html = await renderView('players', fx.players);
-  const hode = html.slice(0, html.indexOf('id="player-filters"'));
-  assert.match(hode, /Klikk på et spillernavn for spillerkortet\./);
-  assert.doesNotMatch(hode, /Klikk på en kolonne for å sortere/, 'ingressen skal være kortet ned');
+  assert.match(html, /<details class="player-guide">\s*<summary>Om tallene i tabellen<\/summary>/);
+  assert.match(html, /forventede mål \(xG\) og forventede målgivende pasninger \(xA\)/);
 });
 
 test('players.ejs deler siden i tre faner og viser bare tabellen fra serveren', async () => {
@@ -777,36 +814,28 @@ test('players.ejs gjør spillernavn klikkbare og gir radene duell-data', async (
   assert.match(html, /data-bonus="7"/);
   assert.match(html, /data-min="900"/);
   assert.match(html, /data-straffer="1"/);
-  assert.match(html, /class="duell-velg"[^>]*aria-label="Velg Saka til duell"/);
+  assert.match(html, /class="duell-velg"[^>]*aria-label="Velg Saka til sammenligning"/);
 });
 
-test('players.ejs gir duell-kolonnen en synlig overskrift', async () => {
+test('players.ejs knytter avkryssing og spillernavn sammen i en fast radoverskrift', async () => {
   const html = await renderView('players', fx.players);
-  const head = html.slice(html.indexOf('id="players-table"'), html.indexOf('</thead>'));
-  const duellTh = head.match(/<th[^>]*data-nosort[^>]*>[\s\S]*?<\/th>/);
-  assert.ok(duellTh, 'checkbox-kolonnen mangler');
-  assert.match(duellTh[0], />Duell<\/th>/, 'checkbox-kolonnen skal ha synlig etikett');
-  assert.doesNotMatch(duellTh[0], /sr-only/, 'etiketten skal være synlig, ikke bare for skjermlesere');
+  assert.match(html, /<th scope="row" class="player-identity" data-sort="Saka">\s*<div[^>]*>\s*<label[^>]*><input type="checkbox"[^>]*aria-label="Velg Saka til sammenligning"/);
+  assert.match(html, /<h2 id="duell-title">Sammenlign spillere<\/h2>/);
 });
 
-test('players.ejs viser statusbadge kun ved avvik — «Klar» er stille', async () => {
+test('players.ejs viser lesbar status også når spilleren kan spille', async () => {
   const html = await renderView('players', fx.players);
-  const rad = (navn) => {
-    const i = html.indexOf(`data-name="${navn.toLowerCase()}"`);
-    assert.notEqual(i, -1, `fant ikke raden til ${navn}`);
-    return html.slice(i, html.indexOf('</tr>', i));
-  };
-  assert.doesNotMatch(rad('Saka'), /class="status /, 'status a skal gi tom statuscelle');
-  assert.match(rad('Salah'), /class="status status-d"/, 'avvik skal fortsatt vises');
-  assert.match(rad('Saka'), /data-status="a"/, 'statusfilteret leser data-status, ikke cella');
+  const row = name => html.match(new RegExp(`<tr[^>]*data-navn="${name}"[\\s\\S]*?</tr>`))[0];
+  assert.match(row('Saka'), /class="player-status player-status--a">Tilgjengelig<\//);
+  assert.match(row('Salah'), /class="player-status player-status--d">Tvilsom<\//);
+  assert.match(row('Saka'), /data-status="a"/);
 });
 
 test('players.ejs har duell-skallet og en tom duell-seksjon', async () => {
   const html = await renderView('players', fx.players);
-  assert.match(html, /id="duell-teller"[^>]*>0 av 2 valgt</);
+  assert.match(html, /id="duell-teller"[^>]*>Kryss av to spillere i tabellen\.</);
   assert.match(html, /class="btn-accent"[^>]*id="duell-start"[^>]*disabled/, 'Sammenlign er primærknappen');
-  assert.match(html, /class="btn-quiet"[^>]*id="duell-tom"/, 'Tøm valg skal være lavmælt');
-  assert.doesNotMatch(html, /class="btn-link"[^>]*id="duell-tom"/);
+  assert.match(html, /id="duell-slots"><\/ol>/);
   // Duellen bor inne i Tabell-fanen og følger dens synlighet.
   assert.match(html, /<section id="duell" class="duell-panel" hidden>/);
   const tabell = html.slice(html.indexOf('id="tabell"'), html.indexOf('id="differensialer"'));
@@ -835,20 +864,43 @@ test('players.ejs tegner terskelvelgeren som segmenter og scoren med søylestrip
 
 test('players.ejs sier fra når differensiallista ikke finnes ennå', async () => {
   const html = await renderView('players', fx.playersNoDiff);
-  assert.match(html, /Differensialer kommer når formtallene finnes — etter første runde/);
+  assert.match(html, /Differensialer krever formtall og et bekreftet kampprogram/);
   assert.doesNotMatch(html, /data-terskel=/);
 });
 
-test('players.ejs lister dødballtakere som klubbkort med – for tomme roller', async () => {
+test('players.ejs lister dødballtakere som klubbkort med synlig tekst for tomme roller', async () => {
   const html = await renderView('players', fx.players);
   const seksjon = html.slice(html.indexOf('id="dodballtakere"'));
   assert.match(seksjon, /class="dodball-grid"/, 'kortene skal ligge i et rutenett');
   assert.equal((seksjon.match(/class="dodball-kort"/g) ?? []).length, 2, 'ett kort per klubb');
   assert.doesNotMatch(seksjon, /<table/, 'tabellen erstattes av kort');
   assert.match(seksjon, /class="dodball-rolle">Straffer</);
-  assert.match(seksjon, /1\. <button type="button" class="navn-lenke js-spillerkort" data-id="1">Saka<\/button>/);
+  assert.match(seksjon, /<ol><li><button type="button" class="navn-lenke js-spillerkort" data-id="1">Saka<\/button>/);
   assert.match(seksjon, /club-name">LIV</, 'klubber uten takere skal ha kort likevel');
-  assert.match(seksjon, /–/, 'tomme roller skal vises som tankestrek');
+  assert.match(seksjon, /Ingen registrert/, 'tomme roller skal forklares i tekst');
+});
+
+test('players.ejs gjenbruker klubbmerker og begge drakttyper for flere spillere fra samme klubb', async () => {
+  async function renderRoster(count) {
+    const calls = { hasBadge: 0, hasShirt: 0, hasKeeper: 0 };
+    const assets = { ...fx.clubAssets };
+    for (const method of Object.keys(calls)) {
+      assets[method] = code => {
+        calls[method]++;
+        return fx.clubAssets[method](code);
+      };
+    }
+    const players = Array.from({ length: count }, (_, index) =>
+      ({ ...fx.players.players[0], id: index + 1, element_type: index % 2 ? 1 : 3 }));
+    const html = await renderView('players', { ...fx.players, players, clubAssets: assets });
+    const table = html.split('id="players-table"')[1].split('</table>')[0];
+    assert.equal(table.match(/shirt_3_1\.png/g)?.length, count / 2);
+    assert.equal(table.match(/shirt_3\.png/g)?.length, count / 2);
+    assert.equal(table.match(/src="\/img\/clubs\/t3\.png/g)?.length, count);
+    assert.equal(table.match(/data-row-badge="\/img\/clubs\/t3\.png/g)?.length, count);
+    return calls;
+  }
+  assert.deepEqual(await renderRoster(20), await renderRoster(2));
 });
 
 test('players.ejs har modal-skallet og server-rendrede drakt-templates', async () => {
@@ -874,7 +926,7 @@ test('league.ejs viser retningsmarkører med skjermlesertekst', async () => {
 // Hode og celle deler klassen som reserverer plass til pila.
 test('league.ejs gir plassifferet og hodet samme rang-klasse', async () => {
   const html = await renderView('league', fx.league);
-  assert.match(html, /<th class="num rang">#<\/th>/);
+  assert.match(html, /<th class="num rang" scope="col">Plass<\/th>/);
   assert.match(html, /<td class="num rang">/);
 });
 
@@ -896,9 +948,9 @@ test('league.ejs uten grafdata utelater league-graph', async () => {
 
 test('league.ejs gjør radene klikkbare og markerer valgt rival', async () => {
   const html = await renderView('league', fx.league);
-  assert.match(html, /data-href="\/liga\?rival=456"/);
+  assert.match(html, /data-href="\/liga\?(?:league=\d+&amp;)?rival=456#rival"/);
   assert.match(html, /row-rival/);
-  assert.ok(!html.includes('data-href="/liga?rival=123"'), 'aldri lenke på min egen rad');
+  assert.doesNotMatch(html, /data-href="\/liga\?(?:league=\d+&amp;)?rival=123\b/);
 });
 
 test('team.ejs viser formasjonen i Oppstilling-hodet', async () => {
@@ -914,13 +966,13 @@ test('live.ejs viser antall til høyre i korthodene', async () => {
 
 test('team.ejs tegner en synlig markør når grafen bare har ett punkt', async () => {
   const html = await renderView('team', { ...fx.team, graph: { points: '0,70', area: null, single: true, min: 5, max: 5, first: 5, last: 5 } });
-  assert.match(html, /<circle cx="0" cy="70" r="5" fill="var\(--accent\)"/);
+  assert.match(html, /<circle cx="0" cy="70" r="5" fill="var\(--accent-text\)"/);
 });
 
 test('players.ejs har en skjult tomtilstand for null filtertreff', async () => {
   const html = await renderView('players', fx.players);
   assert.match(html, /id="players-empty" hidden>Ingen spillere matcher filtrene\./);
-  assert.match(html, /id="players-empty-reset"[^>]*>Nullstill filtrene</);
+  assert.match(html, /id="players-empty-reset"[^>]*>Nullstill filtre</);
 });
 
 test('team.ejs merker AI-rådgiveren som AI-kort', async () => {
@@ -948,11 +1000,11 @@ test('transfers.ejs merker beste og verste bytte som piller', async () => {
 
 test('transfers.ejs: prisgevinst med salgspris, ukjent-fallback og tapte salg', async () => {
   const html = await renderView('transfers', fx.transfers);
-  assert.match(html, /14\.2/); // salgspris 142 tideler
+  assert.match(html, /14,2/); // salgspris 142 tideler
   // Salah mangler element_in_cost. «Kjøpt» står i kolonnehodet, så cella sier
   // bare «ukjent» — «ukjent kjøpspris» gjorde kolonna 15 px for bred på 390 px.
   assert.match(html, /<td class="dim">ukjent<\/td>/);
-  assert.match(html, /Saka: solgt for 5\.5, nå 6\.0/);
+  assert.match(html, /Saka: solgt for 5,5, nå 6,0/);
 
   const uten = await renderView('transfers', fx.transfersEmpty);
   assert.doesNotMatch(uten, /Prisgevinst/); // priceReport null → seksjonen skjules
@@ -962,8 +1014,8 @@ test('transfers.ejs: detaljraden viser per-runde-tabell og milepæl', async () =
   const html = await renderView('transfers', fx.transfers);
   assert.match(html, /btn-expand" aria-expanded="false"/);
   assert.match(html, /row-detail" hidden/);
-  assert.match(html, /Hittil \(2 av 5 runder\): 10/);
-  assert.match(html, /Byttet varte 1 runde: 3/);
+  assert.match(html, /Hittil \(2 av 5 runder\): \+10/);
+  assert.match(html, /Byttet varte 1 runde: \+3/);
   assert.match(html, /100 %/); // treffprosent: 2 av 2 bytter i pluss
 
   // Komplett 5-rundersvindu får den endelige dommen.
@@ -976,7 +1028,7 @@ test('transfers.ejs: detaljraden viser per-runde-tabell og milepæl', async () =
     },
   };
   const html2 = await renderView('transfers', komplett);
-  assert.match(html2, /Etter 5 runder: 12/);
+  assert.match(html2, /Etter 5 runder: \+12/);
 });
 
 // v1.7.0: benkesløsingen skal både summere sesongen og merke chip-rundene —
@@ -1080,4 +1132,52 @@ test('ingen view har inline on*-hendelsesattributter (CSP)', async () => {
     const src = await fsp.readFile(path.join(VIEWS, file), 'utf8');
     assert.ok(!inlineHandler.test(src), `${file} har et inline on*-attributt i kilden`);
   }
+});
+
+test('Liga viser historikkhull mellom grafsegmenter og bevarer null i tabellen', async () => {
+  const graph = {
+    width: 100, height: 100, gwFirst: 1, gwLast: 3, managers: 2, single: false,
+    series: [{
+      name: 'Mitt lag', me: true, points: '0,0 100,100', segments: ['0,0', '100,100'],
+      values: [{ gw: 1, rank: 1, total: 0 }, { gw: 2, rank: null, total: null }, { gw: 3, rank: 2, total: 28 }],
+    }],
+  };
+  const html = await renderView('league', { ...fx.league, insights: { ...fx.league.insights, graph } });
+  assert.equal([...html.matchAll(/<rect /g)].length, 2);
+  assert.doesNotMatch(html, /points="0,0 100,100"/);
+  assert.match(html, /<td class="num">Ukjent<\/td><td class="num">Ukjent<\/td>/);
+  assert.match(html, /<td class="num">0<\/td>/);
+});
+
+test('Live starter med faktisk kildetid og separate avstemte tall', async () => {
+  const html = await renderView('live', { ...fx.live, live: {
+    ...fx.live.live, gameweek: 2, anyLive: false, checked: true,
+    totalLive: 44, totalReported: 44, transferCost: 4, bookedNet: 40,
+    sources: [{ family: 'live', gw: 2, fetchedIso: '2026-09-05T12:16:00.000Z', stale: true }],
+  } });
+  assert.match(html, /Spillerpoeng hentet [^<]*14:16/);
+  assert.match(html, /live-total" aria-live="polite">40/);
+  assert.match(html, /live-reported">44/);
+  assert.match(html, /live-cost">4/);
+  assert.match(html, /Runden er ferdigbehandlet/);
+});
+
+test('Live viser beregnede poeng når ferdigbehandlet runde ikke er avstemt', async () => {
+  const html = await renderView('live', { ...fx.live, live: {
+    ...fx.live.live, gameweek: 2, anyLive: false, checked: true,
+    totalLive: 82, totalReported: 82, bookedNet: null,
+  } });
+  assert.match(html, /live-total-label">Beregnet fra spillerpoeng/);
+  assert.match(html, /live-total" aria-live="polite">82/);
+  assert.match(html, /id="live-reconciliation">FPL har ferdigbehandlet runden/);
+});
+
+test('Innsikt viser egen dekning og uavklarte runder over delresultatene', async () => {
+  const html = await renderView('innsikt', { ...fx.insights, insights: {
+    ...fx.insights.insights, coverage: { observed: 2, expected: 3, missing: [2] }, unchecked: [3],
+  } });
+  assert.match(html, /2 av 3 ferdigspilte runder/);
+  assert.match(html, /Mangler komplett grunnlag for runde 2/);
+  assert.match(html, /FPL behandler fortsatt runde 3/);
+  assert.match(html, /href="#kapteinsfasit"/);
 });

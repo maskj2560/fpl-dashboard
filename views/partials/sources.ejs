@@ -1,0 +1,21 @@
+<%
+  const relevant = (locals.sources ?? []).filter(s => !locals.families || families.includes(s.family));
+  const items = relevant.length ? display.sourceGroups(relevant) : [];
+  const issues = items.filter(s => s.error || s.stale);
+  const labels = [...new Set(issues.map(s => s.label))];
+%>
+<% if (items.length) { %>
+  <details class="sources">
+    <summary><% if (labels.length) { %><span class="source-warning">Ufullstendige eller eldre data · <%= labels.join(', ') %></span><% } else { %>Kilder og tidspunkt<% } %></summary>
+    <ul>
+      <% for (const s of items) { %>
+        <li><strong><%= s.label %><%= s.gw ? ' · runde ' + s.gw : '' %></strong>
+          <% if (s.error) { %>Kunne ikke hente nye data<%= s.error === '404' ? ' (ikke funnet)' : s.error === 'format' ? ' (ugyldig svar)' : s.error === '503' ? ' (midlertidig utilgjengelig)' : s.error === 'mixed' ? ' (flere feil)' : ' (tilkoblingsfeil)' %>.<% } %>
+          <% if (s.fetchedIso) { %><%= s.requests > 1 ? 'Eldste svar fra' : s.stale ? 'Eldre tall fra' : 'Hentet' %> <time datetime="<%= s.fetchedIso %>"><%= formatDateTime(s.fetchedIso) %></time><% } %>
+          <% if (s.requests > 1) { %> · <%= s.requests %> oppslag, <%= s.failures %> feil<% } %>
+          <% if (s.count != null) { %> · <%= s.count %> <%= s.count === 1 ? 'oppføring' : 'oppføringer' %><% } %>
+        </li>
+      <% } %>
+    </ul>
+  </details>
+<% } %>

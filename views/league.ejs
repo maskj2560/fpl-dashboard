@@ -1,60 +1,47 @@
-<section class="page-head">
-  <h1>Miniligaer</h1>
-  <% if (leagues.some((l) => l.standings.results.length > 0)) { %>
-    <p class="dim">Klikk på et lag i tabellen for å sammenligne tropper (differensialer).</p>
+<%
+  const n = locals.display?.number ?? formatNumber;
+  const signed = locals.display?.signed ?? formatSigned;
+  const value = v => v == null ? 'Ukjent' : n(v);
+  const delta = (a, b) => a == null || b == null ? null : a - b;
+  const selected = leagues.find(l => l.league.id === locals.selectedLeagueId) ?? leagues[0];
+  const leagueId = selected?.league.id;
+  const results = selected?.standings.results ?? [];
+  const own = results.find(row => row.entry === myEntry);
+  const ownIndex = results.indexOf(own);
+  const nearest = ownIndex < 0 ? null : (results[ownIndex - 1] ?? results[ownIndex + 1]);
+  const gap = delta(own?.total, nearest?.total);
+  const rivalUrl = id => '/liga?' + (leagueId == null ? '' : 'league=' + leagueId + '&') + 'rival=' + id + '#rival';
+  const candidates = (insights?.results ?? results).filter(row => row.entry !== myEntry);
+%>
+<section class="page-head round-head">
+  <h1>Liga</h1>
+  <% if (selected) { %><p class="dim"><%= selected.league.name %></p><% } %>
+  <% if (leagues.length > 1) { %>
+    <nav class="round-links" aria-label="Velg miniliga">
+      <% for (const l of leagues) { %><a href="/liga?league=<%= l.league.id %>"<% if (l === selected) { %> aria-current="page"<% } %>><%= l.league.name %></a><% } %>
+    </nav>
   <% } %>
 </section>
-
-<%# «Dine plasseringer» (v1.14.0): de globale gigaligaene FPL melder alle inn i.
-    Ikke rendret når lista er tom — kortet skal ikke stå der som et tomt skall. %>
-<% if (typeof standingsGlobal !== 'undefined' && standingsGlobal.length > 0) { %>
-  <section class="card card-wide" id="plasseringer">
-    <h2>Dine plasseringer</h2>
-    <div class="table-scroll">
-      <table class="data data--fit">
-        <caption class="sr-only">Plasseringen din i de globale ligaene</caption>
-        <thead>
-          <tr>
-            <th scope="col">Liga</th>
-            <th scope="col" class="num">Plass</th>
-            <th scope="col" class="num">Av</th>
-            <th scope="col" class="num">Topp %</th>
-            <th scope="col">Trend</th>
-          </tr>
-        </thead>
-        <tbody>
-          <% for (const l of standingsGlobal) { %>
-            <tr>
-              <td><strong><%= l.name %></strong></td>
-              <td class="num"><%= l.rank == null ? '–' : formatNumber(l.rank) %></td>
-              <td class="num"><%= l.count == null ? '–' : formatNumber(l.count) %></td>
-              <td class="num"><%= l.percentile == null ? '–' : l.percentile + ' %' %></td>
-              <td>
-                <% if (l.trend === 'opp') { %>
-                  <span class="rank-up" aria-label="opp <%= formatNumber(l.lastRank - l.rank) %> plasser">▲</span>
-                <% } else if (l.trend === 'ned') { %>
-                  <span class="rank-down" aria-label="ned <%= formatNumber(l.rank - l.lastRank) %> plasser">▼</span>
-                <% } else if (l.trend === 'lik') { %>
-                  <span class="rank-same" aria-label="uendret plassering">–</span>
-                <% } else { %>–<% } %>
-              </td>
-            </tr>
-          <% } %>
-        </tbody>
-      </table>
-    </div>
-    <p class="hint">Ligaene FPL melder alle inn i automatisk. «Topp %» er FPLs egen percentil for den ligaen.</p>
+<% if (locals.leagueErrors > 0) { %><p class="source-warning">Kunne ikke hente <%= n(leagueErrors) %> av miniligaene dine.</p><% } %>
+<% if (selected && results.length) { %>
+  <section class="round-score" aria-label="Min plassering">
+    <div class="round-score-main"><span>Min plass i <%= selected.league.name %></span><strong><%= own?.rank == null ? 'Ukjent' : n(own.rank) + '.' %></strong></div>
+    <dl class="round-score-compare">
+      <% if (nearest) { %><div><dt>Avstand til <a href="<%= rivalUrl(nearest.entry) %>"><%= nearest.entry_name %></a></dt><dd><%= gap == null ? 'Ukjent' : signed(gap) + ' p' %></dd></div><% } %>
+      <% if (own) { %><div><dt>Totalt</dt><dd><%= value(own.total) %> p</dd></div><% } %>
+    </dl>
+    <% if (!own) { %><p class="hint">Laget ditt er ikke i den tilgjengelige delen av tabellen.</p><% } %>
   </section>
 <% } %>
 
 <% if (leagues.length === 0) { %>
-  <section class="card"><p class="empty">Fant ingen private miniligaer. Ligaene hentes automatisk fra laget ditt — mangler noen, sett <code>LEAGUE_IDS</code> i miljøvariablene.</p></section>
+  <section class="card"><p class="empty"><%= locals.leagueErrors ? 'Ingen miniligaer kunne hentes.' : 'Fant ingen miniligaer for laget ditt.' %></p></section>
 <% } %>
 
-<div class="grid">
-  <% for (const l of leagues) { %>
-    <section class="card">
-      <h2><%= l.league.name %></h2>
+<div id="ligatabell">
+  <% if (selected) { const l = selected; %>
+    <section class="home-section">
+      <h2>Ligatabell <span class="dim"><%= l.league.name %></span></h2>
       <% if (l.standings.results.length === 0) { %>
         <p class="empty">
           Ligatabellen er tom fram til første runde er spilt. Den fylles så snart
@@ -62,13 +49,13 @@
         </p>
       <% } else { %>
       <div class="table-scroll">
-        <table class="data"><caption class="sr-only">Ligatabell <%= l.league.name %></caption>
-          <thead><tr><th class="num rang">#</th><th>Lag</th><th class="num">GW</th><th class="num">Totalt</th></tr></thead>
+        <table class="data" data-identity="2"><caption class="sr-only">Ligatabell <%= l.league.name %></caption>
+          <thead><tr><th class="num rang" scope="col">Plass</th><th scope="col">Lag</th><th class="num" scope="col">Runden</th><th class="num" scope="col">Totalt</th></tr></thead>
           <tbody>
             <% for (const r of l.standings.results) { %>
-              <tr class="<%= [r.entry === myEntry ? 'row-me' : '', r.entry === rivalEntry ? 'row-rival' : ''].join(' ').trim() %>"<% if (r.entry !== myEntry) { %> data-href="/liga?rival=<%= r.entry %>"<% } %>>
+              <tr class="<%= [r.entry === myEntry ? 'row-me' : '', r.entry === rivalEntry ? 'row-rival' : ''].join(' ').trim() %>"<% if (r.entry !== myEntry) { %> data-href="<%= rivalUrl(r.entry) %>"<% } %>>
                 <td class="num rang">
-                  <%= r.rank %>
+                  <%= value(r.rank) %>
                   <% if (r.last_rank && r.rank < r.last_rank) { %>
                     <span class="rank-up" aria-label="opp <%= r.last_rank - r.rank %> <%= r.last_rank - r.rank === 1 ? 'plass' : 'plasser' %>">▲</span>
                   <% } else if (r.last_rank && r.rank > r.last_rank) { %>
@@ -77,15 +64,15 @@
                     <span class="rank-same" aria-label="uendret plassering">–</span>
                   <% } %>
                 </td>
-                <td>
+                <th scope="row">
                   <% if (r.entry === myEntry) { %>
-                    <strong><%= r.entry_name %></strong> <span class="dim">(meg)</span>
+                    <strong><%= r.entry_name %></strong> <span class="dim">Mitt lag</span>
                   <% } else { %>
-                    <a href="/liga?rival=<%= r.entry %>"><%= r.entry_name %></a> <span class="dim manager"><%= r.player_name %></span>
+                    <a href="<%= rivalUrl(r.entry) %>"<% if (r.entry === rivalEntry) { %> aria-current="true"<% } %>><%= r.entry_name %></a> <span class="dim manager"><%= r.player_name %></span>
                   <% } %>
-                </td>
-                <td class="num"><%= r.event_total %></td>
-                <td class="num"><strong><%= formatNumber(r.total) %></strong></td>
+                </th>
+                <td class="num"><%= value(r.event_total) %></td>
+                <td class="num"><strong><%= value(r.total) %></strong></td>
               </tr>
             <% } %>
           </tbody>
@@ -111,70 +98,89 @@
     <% for (const line of report.text.split('\n').filter((l) => l.trim())) { %>
       <p><%- boldAi(line) %></p>
     <% } %>
-    <% if (report.generatedAt) { %><p class="hint">Skrevet <%= formatDateTime(report.generatedAt) %></p><% } %>
+    <p class="hint"><%= report.source === 'ai' ? 'AI-rapport basert på ligadata' : 'Rapport basert på ligadata' %><% if (report.generatedAt) { %>, skrevet <%= formatDateTime(report.generatedAt) %><% } %>.</p>
   </section>
 <% } %>
 
 <% /* Radar-spillere har {name, teamCode, teamShort, eventPoints} — badge bygges inline. */ %>
 <% const radarBadge = (p) => ({ team: { short_name: p.teamShort, code: p.teamCode, name: p.teamShort }, showName: false }); %>
 
-<% if (insights && insights.rival) { const rv = insights.rival; %>
-  <section class="card card-wide">
-    <h2>Rival-radar <span class="dim">deg mot <%= rv.rival.entryName %></span></h2>
-    <form method="get" action="/liga" id="rival-form" class="rival-form">
-      <label for="rival-select" class="dim">Rival:</label>
+<% if (insights?.partial) { %>
+  <p class="source-warning">Ufullstendige ligadata. Noen managere eller runder mangler i analysene.</p>
+<% } %>
+<% if (selected && candidates.length) { %>
+  <section class="home-section" id="rival">
+    <h2>Sammenlign med en rival</h2>
+    <p class="dim"><%= selected.league.name %><% if (insights?.gw) { %>, runde <%= n(insights.gw) %><% } %></p>
+    <form method="get" action="/liga#rival" id="rival-form" class="rival-form"<% if (locals.rivalScope) { %> data-scope="<%= rivalScope %>"<% } %>>
+      <% if (leagueId != null) { %><input type="hidden" name="league" value="<%= leagueId %>"><% } %>
+      <label for="rival-select">Velg rival</label>
       <select name="rival" id="rival-select">
-        <% for (const r of insights.results) { if (r.entry === myEntry) continue; %>
-          <option value="<%= r.entry %>"<%= r.entry === insights.rivalEntry ? ' selected' : '' %>><%= r.entry_name %> — <%= r.player_name %></option>
+        <% for (const r of candidates) { %>
+          <option value="<%= r.entry %>"<%= r.entry === rivalEntry ? ' selected' : '' %>><%= r.entry_name %> (<%= r.player_name %>)</option>
         <% } %>
       </select>
-      <noscript><button type="submit" class="btn">Bytt</button></noscript>
+      <button type="submit" class="btn-accent">Sammenlign lag</button>
     </form>
-
-    <% const leadTotal = (rv.me.total ?? 0) - (rv.rival.total ?? 0); %>
-    <% const leadEvent = (rv.me.eventTotal ?? 0) - (rv.rival.eventTotal ?? 0); %>
-    <div class="stat-strip">
-      <div class="stat"><span class="stat-val <%= leadTotal > 0 ? 'accent' : (leadTotal < 0 ? 'negative' : '') %>"><%= formatSigned(leadTotal) %></span><span class="stat-lbl">Avstand totalt</span></div>
-      <div class="stat"><span class="stat-val <%= leadEvent > 0 ? 'accent' : (leadEvent < 0 ? 'negative' : '') %>"><%= formatSigned(leadEvent) %></span><span class="stat-lbl">Siste runde</span></div>
-      <div class="stat"><span class="stat-val"><%= rv.captains.mine ? rv.captains.mine.name : '–' %><% if (rv.captains.mine && rv.captains.mine.tc) { %> <span class="status">TC</span><% } %></span><span class="stat-lbl">Min kaptein<%= rv.captains.mine ? ` · ${rv.captains.mine.eventPoints} p` : '' %></span></div>
-      <div class="stat"><span class="stat-val"><%= rv.captains.rival ? rv.captains.rival.name : '–' %><% if (rv.captains.rival && rv.captains.rival.tc) { %> <span class="status">TC</span><% } %></span><span class="stat-lbl">Rivalens kaptein<%= rv.captains.rival ? ` · ${rv.captains.rival.eventPoints} p` : '' %></span></div>
+    <% if (!insights?.rival) { %>
+      <p class="source-warning">Sammenligningen er utilgjengelig for denne runden. Du kan prøve et annet lag.</p>
+    <% } else { const rv = insights.rival;
+      const leadTotal = delta(rv.me.total, rv.rival.total);
+      const leadEvent = delta(rv.me.eventTotal, rv.rival.eventTotal);
+    %>
+    <h3>Mitt lag mot <%= rv.rival.entryName %></h3>
+    <% if (insights.unchecked?.includes(insights.gw)) { %><p class="source-warning">Runden avventer FPLs oppgjør.</p><% } %>
+    <p class="hint">Avstanden er poengene mine minus rivalens poeng. Spillerlistene viser rå spillerpoeng for runden. Oppstillingen, kapteinsfaktoren og eventuelle trekk påvirker lagpoengene.</p>
+    <div class="stat-strip rival-stats">
+      <div class="stat"><span class="stat-val <%= leadTotal > 0 ? 'accent' : (leadTotal < 0 ? 'negative' : '') %>"><%= leadTotal == null ? 'Ukjent' : signed(leadTotal) %></span><span class="stat-lbl">Avstand totalt</span></div>
+      <div class="stat"><span class="stat-val <%= leadEvent > 0 ? 'accent' : (leadEvent < 0 ? 'negative' : '') %>"><%= leadEvent == null ? 'Ukjent' : signed(leadEvent) %></span><span class="stat-lbl">Avstand i runden</span></div>
+      <% for (const [label, captain] of [['Min kaptein', rv.captains.mine], ['Rivalens kaptein', rv.captains.rival]]) { %>
+        <div class="stat">
+          <span class="stat-val"><%= captain?.name ?? '–' %><% if (captain?.tc) { %> <span class="status">TC</span><% } %></span>
+          <span class="stat-lbl"><%= label %></span>
+          <% if (captain) { %><span class="stat-sub rival-captain-points"><%= value(captain.eventPoints) %>&nbsp;p&nbsp;×&nbsp;<%= value(captain.multiplier ?? (captain.tc ? 3 : null)) %></span><% } %>
+        </div>
+      <% } %>
     </div>
 
     <h3 class="sub-head">Differensialer</h3>
     <div class="grid">
       <div>
-        <h4 class="sub-head dim">De har — jeg mangler</h4>
+        <h4 class="sub-head dim">Bare på rivalens lag</h4>
         <% if (rv.diff.theirs.length === 0) { %><p class="empty">Ingen.</p><% } else { %>
-        <div class="table-scroll"><table class="data"><caption class="sr-only">De har — jeg mangler</caption>
+        <div class="table-scroll"><table class="data"><caption class="sr-only">Bare på rivalens lag</caption>
           <thead><tr><th>Spiller</th><th class="num">Poeng</th></tr></thead>
           <tbody><% for (const p of rv.diff.theirs) { %>
-            <tr><td><%- include('partials/club-badge', radarBadge(p)) %> <strong><%= p.name %></strong></td><td class="num"><%= p.eventPoints %></td></tr>
+            <tr><td><%- include('partials/club-badge', radarBadge(p)) %> <strong><%= p.name %></strong></td><td class="num"><%= value(p.eventPoints) %></td></tr>
           <% } %></tbody>
         </table></div>
         <% } %>
       </div>
       <div>
-        <h4 class="sub-head dim">Jeg har — de mangler</h4>
+        <h4 class="sub-head dim">Bare på mitt lag</h4>
         <% if (rv.diff.mine.length === 0) { %><p class="empty">Ingen.</p><% } else { %>
-        <div class="table-scroll"><table class="data"><caption class="sr-only">Jeg har — de mangler</caption>
+        <div class="table-scroll"><table class="data"><caption class="sr-only">Bare på mitt lag</caption>
           <thead><tr><th>Spiller</th><th class="num">Poeng</th></tr></thead>
           <tbody><% for (const p of rv.diff.mine) { %>
-            <tr><td><%- include('partials/club-badge', radarBadge(p)) %> <strong><%= p.name %></strong></td><td class="num"><%= p.eventPoints %></td></tr>
+            <tr><td><%- include('partials/club-badge', radarBadge(p)) %> <strong><%= p.name %></strong></td><td class="num"><%= value(p.eventPoints) %></td></tr>
           <% } %></tbody>
         </table></div>
         <% } %>
       </div>
     </div>
 
-    <h3 class="sub-head">Felles spillere</h3>
+    <details class="hint-details">
+    <summary>Felles spillere (<%= n(rv.shared.length) %>)</summary>
     <% if (rv.shared.length === 0) { %>
       <p class="empty">Ingen felles spillere denne runden.</p>
     <% } else { %>
       <ul class="shared-players">
         <% for (const p of rv.shared) { %>
-          <li><%- include('partials/club-badge', radarBadge(p)) %> <%= p.name %> <span class="dim"><%= p.eventPoints %> p</span></li>
+          <li><%- include('partials/club-badge', radarBadge(p)) %> <%= p.name %> <span class="dim"><%= value(p.eventPoints) %> p</span></li>
         <% } %>
       </ul>
+    <% } %>
+    </details>
     <% } %>
   </section>
 <% } %>
@@ -182,30 +188,38 @@
 <% if (insights && insights.captainLeague) { const cl = insights.captainLeague; %>
   <section class="card card-wide">
     <h2>Kaptein-liga <span class="dim">Runde <%= cl.lastGw %></span></h2>
+    <p class="hint"><%= cl.capped ? `De siste ${cl.depth} ferdige rundene` : 'Ferdige runder' %> · <%= cl.gws.map(gw => 'R' + n(gw)).join(', ') %>. Summene gjelder bare runder med kjent resultat.</p>
+    <% if (cl.rows.some(r => r.sum?.rounds !== cl.gws.length)) { %>
+      <p class="source-warning">Ulik dekning kan gi misvisende forskjeller. Sammenlign bare summer fra de samme rundene.</p>
+    <% } %>
+    <% if (insights.unchecked?.some(gw => cl.gws.includes(gw))) { %>
+      <p class="source-warning">Foreløpige poeng i <%= insights.unchecked.filter(gw => cl.gws.includes(gw)).map(gw => 'R' + n(gw)).join(', ') %>. FPL har ikke bekreftet oppgjøret.</p>
+    <% } %>
     <div class="table-scroll">
       <table class="data"><caption class="sr-only">Kaptein-liga runde <%= cl.lastGw %></caption>
-        <thead><tr><th>Manager</th><th>Kaptein</th><th class="num">Poeng</th><th class="num">Tapt mot optimal</th><th class="num">Sum poeng</th><th class="num">Sum tapt</th></tr></thead>
+        <thead><tr><th>Manager</th><th>Kaptein</th><th class="num">Poeng</th><th class="num">Avvik fra beste</th><th class="num">Sum poeng</th><th class="num">Sum avvik</th></tr></thead>
         <tbody>
-          <% for (const r of cl.rows) { %>
+          <% for (const r of cl.rows) { const rounds = r.sum?.rounds; %>
             <tr class="<%= r.entry === myEntry ? 'row-me' : '' %>">
-              <td><%= r.entryName %></td>
+              <th scope="row"><%= r.entryName %><br><span class="dim"><%= value(rounds) %> av <%= n(cl.gws.length) %> runder</span>
+                <% if (rounds && r.missingGws?.length) { %><br>Mangler <%= r.missingGws.map(gw => 'R' + n(gw)).join(', ') %><% } %>
+              </th>
               <td><% if (r.last) { %><%- include('partials/club-badge', radarBadge(r.last)) %> <%= r.last.name %><% if (r.last.tc) { %> <span class="status">TC</span><% } %><% } else { %><span class="dim">–</span><% } %></td>
-              <td class="num"><%= r.last ? r.last.points : '–' %></td>
+              <td class="num"><%= value(r.last?.points) %></td>
               <td class="num <%= r.last && r.last.lost > 0 ? 'negative' : '' %>"><%= r.last ? (r.last.lost > 0 ? formatSigned(-r.last.lost) : '0') : '–' %></td>
-              <td class="num"><strong><%= r.sum.points %></strong></td>
-              <td class="num"><%= r.sum.lost > 0 ? formatSigned(-r.sum.lost) : '0' %></td>
+              <td class="num"><strong><%= rounds ? value(r.sum.points) : 'Ukjent' %></strong></td>
+              <td class="num"><%= !rounds || r.sum.lost == null ? 'Ukjent' : signed(-r.sum.lost) %></td>
             </tr>
           <% } %>
         </tbody>
       </table>
     </div>
-    <p class="dim"><%= cl.capped ? `Sum over de siste ${cl.depth} ferdige rundene.` : 'Sum over hele sesongen.' %>
-    Tapt mot optimal: beste spiller i start-XI minus kapteinen, i rå spillerpoeng.</p>
+    <p class="dim">Avviket er kapteinens rå spillerpoeng minus poengene til den beste spilleren i startelleveren. Et negativt tall viser hvor mange poeng bak kapteinen var.</p>
   </section>
 <% } %>
 
 <% if (insights && insights.graph) { const g = insights.graph; %>
-  <% const seriesColor = (s) => s.me ? 'var(--accent)' : (s.rival ? 'var(--accent-2)' : 'var(--text-dim)'); %>
+  <% const seriesColor = (s) => s.me ? 'var(--accent-text)' : (s.rival ? 'var(--text)' : 'var(--text-dim)'); %>
   <section class="card card-wide">
     <h2>Sesongutvikling <span class="dim">Runde <%= g.gwFirst %>–<%= g.gwLast %></span></h2>
     <div class="graph-wrap">
@@ -215,22 +229,84 @@
       <% for (const y of [0, g.height / 2, g.height]) { %>
         <line x1="0" y1="<%= y %>" x2="<%= g.width %>" y2="<%= y %>" stroke="var(--border)" stroke-width="1" vector-effect="non-scaling-stroke" />
       <% } %>
-      <% for (const s of g.series) { if (!s.points) continue; %>
-        <% if (g.single) { %>
-          <circle cx="<%= s.points.split(',')[0] %>" cy="<%= s.points.split(',')[1] %>" r="4" fill="<%= seriesColor(s) %>" />
-        <% } else { %>
-          <polyline points="<%= s.points %>" fill="none" stroke="<%= seriesColor(s) %>" stroke-width="<%= s.me ? 2.5 : (s.rival ? 2 : 1) %>" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
-        <% } %>
-      <% } %>
+      <% for (const s of g.series) {
+        for (const segment of s.segments ?? (s.points ? [s.points] : [])) {
+          const points = segment.split(' ');
+          const [x, y] = points[0].split(',');
+          if (points.length === 1) { %>
+            <rect x="<%= x - 3 %>" y="<%= y - 3 %>" width="6" height="6" fill="<%= seriesColor(s) %>" />
+          <% } else { %>
+            <polyline points="<%= segment %>" fill="none" stroke="<%= seriesColor(s) %>" stroke-width="<%= s.me ? 2.5 : (s.rival ? 2 : 1) %>"<% if (s.rival) { %> stroke-dasharray="5 4"<% } %> vector-effect="non-scaling-stroke" stroke-linejoin="round" />
+          <% }
+        }
+      } %>
     </svg>
     <div class="graph-x" aria-hidden="true"><% if (g.single) { %><span>Runde <%= g.gwFirst %></span><% } else { %><span>Runde <%= g.gwFirst %></span><span>Runde <%= g.gwLast %></span><% } %></div>
     </div>
     </div>
     <ul class="graph-legend">
       <% for (const s of [...g.series].reverse()) { %>
-        <li><span class="legend-swatch" style="background: <%= seriesColor(s) %>"></span><%= s.name %><% if (s.me) { %> <span class="dim">(meg)</span><% } else if (s.rival) { %> <span class="dim">(rival)</span><% } %><% if (s.lastRank) { %> <span class="dim">· <%= s.lastRank %>.</span><% } %></li>
+        <li><span class="legend-swatch <%= s.me ? 'round-graph-me' : s.rival ? 'round-graph-rival' : 'round-graph-other' %>"></span><%= s.name %><% if (s.me) { %> <span class="dim">Mitt lag</span><% } else if (s.rival) { %> <span class="dim">(rival)</span><% } %><% if (s.lastRank) { %> <span class="dim">· <%= s.lastRank %>.</span><% } %></li>
       <% } %>
     </ul>
-    <p class="hint">Ligaplassering per runde — toppen er 1. plass.</p>
+    <p class="hint">Toppen er 1. plass. Stiplet linje viser rivalen, og hull betyr at plasseringen er ukjent.</p>
+    <% const values = [...g.series].reverse().filter(s => s.values?.length); %>
+    <% if (values.length) { %>
+      <details class="hint-details">
+        <summary>Vis plass og poeng per runde</summary>
+        <div class="table-scroll">
+          <table class="data"><caption class="sr-only">Plass og poeng bak sesonggrafen</caption>
+            <thead><tr><th scope="col">Runde</th><th scope="col">Lag</th><th scope="col" class="num">Plass</th><th scope="col" class="num">Poeng</th></tr></thead>
+            <tbody>
+              <% for (const [i, round] of values[0].values.entries()) {
+                for (const s of values) { const item = s.values[i]; %>
+                  <tr class="<%= s.me ? 'row-me' : s.rival ? 'row-rival' : '' %>"><td><%= n(round.gw) %></td><th scope="row"><%= s.name %></th><td class="num"><%= value(item?.rank) %></td><td class="num"><%= value(item?.total) %></td></tr>
+                <% }
+              } %>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    <% } %>
+  </section>
+<% } %>
+
+<% if (typeof standingsGlobal !== 'undefined' && standingsGlobal.length > 0) { %>
+  <section class="card card-wide" id="plasseringer">
+    <h2>Globale plasseringer</h2>
+    <div class="table-scroll">
+      <table class="data data--fit">
+        <caption class="sr-only">Plasseringen din i de globale ligaene</caption>
+        <thead>
+          <tr>
+            <th scope="col">Liga</th>
+            <th scope="col" class="num">Plass</th>
+            <th scope="col" class="num">Av</th>
+            <th scope="col" class="num">Topp %</th>
+            <th scope="col">Trend</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% for (const l of standingsGlobal) { %>
+            <tr>
+              <td><strong><%= l.name %></strong></td>
+              <td class="num"><%= l.rank == null ? '–' : n(l.rank) %></td>
+              <td class="num"><%= l.count == null ? '–' : n(l.count) %></td>
+              <td class="num"><%= l.percentile == null ? '–' : l.percentile + ' %' %></td>
+              <td>
+                <% if (l.trend === 'opp') { %>
+                  <span class="rank-up" aria-label="opp <%= formatNumber(l.lastRank - l.rank) %> plasser">▲</span>
+                <% } else if (l.trend === 'ned') { %>
+                  <span class="rank-down" aria-label="ned <%= formatNumber(l.rank - l.lastRank) %> plasser">▼</span>
+                <% } else if (l.trend === 'lik') { %>
+                  <span class="rank-same" aria-label="uendret plassering">–</span>
+                <% } else { %>–<% } %>
+              </td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">Ligaene FPL melder alle inn i automatisk. «Topp %» er FPLs egen percentil for den ligaen.</p>
   </section>
 <% } %>

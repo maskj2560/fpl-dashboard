@@ -4,12 +4,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import config from '../config.js';
-import { getBootstrap } from './fplClient.js';
+import { roundContext } from './season.js';
+import { getBootstrap, currentSeason, isStale, withFreshSources } from './fplClient.js';
 import { nextEvent } from './analysis.js';
 import { assembleBrief, generateAiBrief } from './brief.js';
 import { assembleDeadlineCheck, deadlineCheckText } from './deadline.js';
 import * as ai from './ai.js';
-import { buildLeagueReportPrompt } from './prompts.js';
+import { buildLeagueReportPrompt, selectedFacts, selectionPrompt } from './prompts.js';
 import { assembleLeagueReportData } from './league-insights.js';
 import { resolveLeagueIds } from './leagues.js';
 
@@ -41,12 +42,24 @@ let checking = false;
 // 15-min-vinduet briefen til Discord (P1-5b). Fila ligger i DATA_DIR (volum
 // i prod); mangler den eller er den uskrivbar, oppfører appen seg som før —
 // aldri krasj.
+const owner = () => ({ season: currentSeason(), teamId: config.fplTeamId });
+const belongs = raw => raw?.season && raw.season === currentSeason() && raw.teamId === config.fplTeamId;
+let loadedSeason;
+
+function observeSeason() {
+  if (currentSeason() !== loadedSeason) {
+    clearTimeout(timer);
+    clearTimeout(checkTimer);
+    _initState();
+  }
+}
+
 const stateFile = () => path.join(config.dataDir, 'brief-state.json');
 
 function loadState() {
   try {
     const raw = JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
-    return Number.isInteger(raw.lastSentEvent) ? raw.lastSentEvent : null;
+    return belongs(raw) && Number.isInteger(raw.lastSentEvent) ? raw.lastSentEvent : null;
   } catch {
     return null;
   }
@@ -54,7 +67,7 @@ function loadState() {
 
 function saveState(eventId) {
   fs.mkdirSync(config.dataDir, { recursive: true });
-  fs.writeFileSync(stateFile(), JSON.stringify({ lastSentEvent: eventId }));
+  fs.writeFileSync(stateFile(), JSON.stringify({ ...owner(), lastSentEvent: eventId }));
 }
 
 function persistState(eventId) {
@@ -70,7 +83,7 @@ const checkFile = () => path.join(config.dataDir, 'check-state.json');
 function loadCheckState() {
   try {
     const raw = JSON.parse(fs.readFileSync(checkFile(), 'utf8'));
-    return Number.isInteger(raw.lastCheckedEvent) ? raw.lastCheckedEvent : null;
+    return belongs(raw) && Number.isInteger(raw.lastCheckedEvent) ? raw.lastCheckedEvent : null;
   } catch {
     return null;
   }
@@ -78,7 +91,7 @@ function loadCheckState() {
 
 function saveCheckState(eventId) {
   fs.mkdirSync(config.dataDir, { recursive: true });
-  fs.writeFileSync(checkFile(), JSON.stringify({ lastCheckedEvent: eventId }));
+  fs.writeFileSync(checkFile(), JSON.stringify({ ...owner(), lastCheckedEvent: eventId }));
 }
 
 function persistCheckState(eventId) {
@@ -94,9 +107,10 @@ const reportFile = () => path.join(config.dataDir, 'report-state.json');
 function loadReportState() {
   try {
     const raw = JSON.parse(fs.readFileSync(reportFile(), 'utf8'));
-    if (!Number.isInteger(raw.lastReportedEvent) || typeof raw.text !== 'string') return null;
+    if (!belongs(raw) || !Number.isInteger(raw.lastReportedEvent) || typeof raw.text !== 'string') return null;
     return {
       lastReportedEvent: raw.lastReportedEvent,
+      leagueId: raw.leagueId,
       text: raw.text,
       generatedAt: typeof raw.generatedAt === 'string' ? raw.generatedAt : null,
       source: raw.source === 'ai' ? 'ai' : 'data',
@@ -108,7 +122,7 @@ function loadReportState() {
 
 function saveReportState(state) {
   fs.mkdirSync(config.dataDir, { recursive: true });
-  fs.writeFileSync(reportFile(), JSON.stringify(state));
+  fs.writeFileSync(reportFile(), JSON.stringify({ ...state, ...owner() }));
 }
 
 function persistReportState(state) {
@@ -121,6 +135,7 @@ function persistReportState(state) {
 
 /** Leser markørene fra disk. Kalles av startScheduler og av testene. */
 export function _initState() {
+  loadedSeason = currentSeason();
   lastSentEvent = (hooks.loadState ?? loadState)();
   if (lastSentEvent != null) {
     console.log(`Brief-markør lastet: runde ${lastSentEvent} er alt sendt`);
@@ -173,8 +188,12 @@ export function startScheduler() {
 async function check() {
   try {
     if (sending) return; // en sending pågår — den setter lastSentEvent selv
-    const { events } = await getBootstrap();
+    const bootstrap = await withFreshSources(getBootstrap);
+    if (isStale(bootstrap) || !currentSeason()) return;
+    observeSeason();
+    const { events } = bootstrap;
     const upcoming = nextEvent(events);
+    if (roundContext(bootstrap, null, (hooks.now ?? Date.now)()).uncertain) return;
     if (!upcoming || upcoming.id === lastSentEvent) return;
     const d = sendDecision({
       deadlineTime: upcoming.deadline_time,
@@ -213,7 +232,8 @@ async function send(event) {
   if (sending || event.id === lastSentEvent) return;
   sending = true;
   try {
-    const message = await (hooks.compose ?? composeMessage)();
+    const message = await withFreshSources(() => (hooks.compose ?? composeMessage)(event));
+    if (!message) return;
     await (hooks.post ?? postToDiscord)(message);
     lastSentEvent = event.id;
     persistState(event.id);
@@ -230,8 +250,12 @@ async function send(event) {
 async function checkDeadline() {
   try {
     if (checking) return;
-    const { events } = await getBootstrap();
+    const bootstrap = await withFreshSources(getBootstrap);
+    if (isStale(bootstrap) || !currentSeason()) return;
+    observeSeason();
+    const { events } = bootstrap;
     const upcoming = nextEvent(events);
+    if (roundContext(bootstrap, null, (hooks.now ?? Date.now)()).uncertain) return;
     if (!upcoming || upcoming.id === lastCheckedEvent) return;
     const hoursBefore = config.deadlineCheckHoursBefore;
     const d = sendDecision({
@@ -265,7 +289,8 @@ async function sendCheck(event) {
   if (checking || event.id === lastCheckedEvent) return;
   checking = true;
   try {
-    const result = await (hooks.checkCompose ?? assembleDeadlineCheck)();
+    const result = await withFreshSources(hooks.checkCompose ?? assembleDeadlineCheck);
+    if (result && (result.gw !== event.id || result.deadline !== event.deadline_time)) return;
     if (result && !result.ok) {
       await (hooks.post ?? postToDiscord)(deadlineCheckText(result, config.deadlineCheckHoursBefore));
       console.log(`Lagsjekk sendt for ${event.name}: ${result.findings.length} funn`);
@@ -305,8 +330,9 @@ export function reportDecision({ events, lastReportedEvent }) {
 }
 
 /** Webvisningens kilde: persistert tilstand, aldri et AI-kall. */
-export function getLeagueReport() {
-  return reportState;
+export function getLeagueReport(leagueId) {
+  observeSeason();
+  return leagueId != null && reportState?.leagueId !== leagueId ? null : reportState;
 }
 
 /** Fallback uten AI-nøkkel: nøktern datarapport. */
@@ -314,11 +340,13 @@ export function dataReportText(data) {
   const lines = [];
   if (data.winner) lines.push(`Rundens vinner: **${data.winner.entryName}** med ${data.winner.eventTotal} poeng.`);
   if (data.loser) lines.push(`Rundens taper: **${data.loser.entryName}** med ${data.loser.eventTotal} poeng.`);
-  if (data.mine) {
-    const cap = data.mine.captain
-      ? ` Kaptein: **${data.mine.captain.name}** (${data.mine.captain.points} p, tapte ${data.mine.captain.lost} mot optimal).`
+  if (Number.isFinite(data.mine?.eventTotal)) {
+    const captain = data.mine.captain;
+    const cap = Number.isFinite(captain?.points) && Number.isFinite(captain?.lost)
+      ? ` Kaptein: **${captain.name}** (${captain.points} p, tapte ${captain.lost} mot optimal).`
       : '';
-    lines.push(`Mitt lag: ${data.mine.eventTotal} p, nr. ${data.mine.rank}. i ligaen.${cap}`);
+    const rank = data.mine.rank > 0 ? ', nr. ' + data.mine.rank + '. i ligaen' : '';
+    lines.push(`Mitt lag: ${data.mine.eventTotal} p${rank}.${cap}`);
   }
   for (const m of data.movers ?? []) lines.push(`${m.entryName}: ${m.from}. → ${m.to}. plass.`);
   return lines.join('\n');
@@ -329,26 +357,32 @@ async function composeReport(event) {
   const leagueIds = await (hooks.leagues ?? resolveLeagueIds)();
   if (leagueIds.length === 0) return null;
   const data = await assembleLeagueReportData({ leagueId: leagueIds[0], event });
+  const choices = dataReportText(data).split('\n').filter(Boolean);
+  if (choices.length === 0) return null;
   const generated = await ai.generate({
-    cacheKey: reportCacheKey(event.id),
+    cacheKey: reportCacheKey(event.id), basis: ai.fingerprint([currentSeason(), leagueIds[0], data]),
     minIntervalMs: 7 * 24 * 60 * 60_000,
-    system: 'Du er en vittig norsk Fantasy Premier League-kommentator. Roast med glimt i øyet — aldri ondsinnet.',
-    prompt: buildLeagueReportPrompt(data),
-    maxTokens: 3000,
+    system: 'Prioriter rundens høydepunkter. Svar bare med en JSON-liste med punktnumre.',
+    prompt: selectionPrompt(buildLeagueReportPrompt(data), choices),
+    maxTokens: 100,
   });
-  if (generated?.text) return { text: generated.text, source: 'ai' };
-  return { text: dataReportText(data), source: 'data' };
+  const safe = selectedFacts(generated, choices);
+  if (safe) return { text: safe.text, source: 'ai', leagueId: leagueIds[0] };
+  return { text: dataReportText(data), source: 'data', leagueId: leagueIds[0] };
 }
 
 async function checkReport() {
   if (reporting) return;
   reporting = true;
   try {
-    const { events } = await getBootstrap();
+    const bootstrap = await withFreshSources(getBootstrap);
+    if (isStale(bootstrap) || !currentSeason()) return;
+    observeSeason();
+    const { events } = bootstrap;
     const d = reportDecision({ events, lastReportedEvent: reportState?.lastReportedEvent ?? null });
     if (d.action !== 'report') return;
 
-    const composed = await (hooks.reportCompose ?? composeReport)(d.event);
+    const composed = await withFreshSources(() => (hooks.reportCompose ?? composeReport)(d.event));
     if (!composed) return;
 
     if (hooks.webhook ?? Boolean(config.discordWebhookUrl)) {
@@ -361,6 +395,7 @@ async function checkReport() {
     // og ai-cachen (7 døgn per event) gjør retryen gratis.
     reportState = {
       lastReportedEvent: d.event.id,
+      leagueId: composed.leagueId,
       text: composed.text,
       generatedAt: new Date().toISOString(),
       source: composed.source,
@@ -377,8 +412,9 @@ async function checkReport() {
 export const _checkReport = checkReport;
 
 /** Hele Discord-meldingen: AI-briefen når den finnes, ellers data-briefen. */
-async function composeMessage() {
+async function composeMessage(event) {
   const brief = await assembleBrief();
+  if (brief.gameweek?.id !== event.id || brief.gameweek?.deadline !== event.deadline_time) return null;
   const text = (await generateAiBrief(brief))?.text || dataBriefText(brief);
 
   const header = `**Rundebrief — ${brief.gameweek?.name ?? ''}**\nDeadline: ${brief.gameweek?.deadlineFormatted ?? 'ukjent'}\nhttps://fpl.marsk.no/brief\n\n`;
@@ -410,6 +446,7 @@ export function _setHooks(overrides) {
 }
 
 export function _reset() {
+  loadedSeason = undefined;
   clearTimeout(timer);
   timer = null;
   clearInterval(interval);
@@ -427,7 +464,7 @@ export function _reset() {
 
 function dataBriefText(brief) {
   const lines = ['**Skadenytt:**'];
-  for (const i of brief.injuries.slice(0, 6)) lines.push(`- ${i.name} (${i.team}): ${i.news}`);
+  for (const i of brief.injuries.slice(0, 6)) lines.push(`- ${i.name} (${i.team}): ${i.detail ?? i.news}`);
   lines.push('', '**Kapteinsvalg:**');
   for (const c of brief.captains) lines.push(`- ${c.name} (${c.team}) — form ${c.form}, eid ${c.ownership} %`);
   return lines.join('\n');

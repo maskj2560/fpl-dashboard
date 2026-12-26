@@ -1,0 +1,63 @@
+<section class="home-section" id="anbefalinger" data-expiring>
+  <h2>Anbefalinger for runde <%= round %></h2>
+  <% if (advice.basis?.warning) { %><p class="source-warning"><%= advice.basis.warning %></p><% } %>
+  <div class="grid grid--start">
+    <section>
+      <h3>Kapteinsvalg</h3>
+      <% if (!advice.captains.length) { %>
+        <p class="empty">Ingen aktuelle kapteiner med kjent kamp og tilstrekkelig grunnlag.</p>
+      <% } else { %>
+        <% if (advice.captains[0].criterion === 'ep_next') { %>
+          <p class="hint">Ingen positive formtall. Vi bruker FPLs poenganslag i stedet.</p>
+        <% } %>
+        <ol class="rec-list captain-order">
+          <% for (const c of advice.captains) { %>
+            <li>
+              <strong><a href="/spillere?sok=<%= encodeURIComponent(c.player.web_name) %>"><%= c.player.web_name %></a></strong>
+              <% if (locals.teamsById) { %><%- include('club-badge', { team: teamsById.get(c.player.team) }) %><% } %>
+              <% if (c.tied) { %><span class="dim">Delt plass</span><% } %>
+              <p class="dim"><%= c.reasons.map(display.reason).join('. ') %>.</p>
+            </li>
+          <% } %>
+        </ol>
+        <details class="hint-details">
+          <summary>Slik vurderer vi kapteinene</summary>
+          <p>Vi ganger form (eller FPLs anslag) med 6 minus gjennomsnittlig kampvanskelighet (FDR) og sjansen for spilletid.
+          FDR går fra 1 (lett) til 5 (vanskelig). En tilgjengelig spiller uten oppgitt sjanse får full vekt.
+          Vekten sier ingenting om antall minutter. Ved lik poengsum vises laveste spiller-ID først.</p>
+        </details>
+      <% } %>
+    </section>
+    <section>
+      <h3>Vurder å selge</h3>
+      <% if (!advice.transfers.length) { %><p>Ingen tydelige salgssignaler i denne vurderingen.</p><% } %>
+      <% for (const t of advice.transfers) { %>
+        <div class="transfer-block">
+          <a href="/overganger?ut=<%= t.out.player.id %>#planlegger"><strong>Vurder <%= t.out.player.web_name %> ut</strong></a>
+          <p class="dim"><%= t.out.reasons.map(display.reason).join('. ') %>.</p>
+          <% if (t.inn.length) { const first = t.inn[0]; %>
+            <p class="hint">Salgspris <%= t.sale == null ? 'ukjent' : '£' + display.price(t.sale) + ' mill' %>.
+            <% if (first.conditional || first.budget == null) { %><span class="source-warning">Sjekk budsjett og klubbgrense i planleggeren.</span>
+            <% } else { %>Med banken har du £<%= display.price(first.budget) %> mill.<% } %></p>
+            <details class="hint-details">
+              <summary>Prøv en erstatter for <%= t.out.player.web_name %></summary>
+              <p class="hint">Samme posisjon og kamp i runde <%= round %>. Rangert etter form, vanskelighet i de neste tre rundene og sesongpoeng per pris.</p>
+              <ul class="candidate-list">
+                <% for (const k of t.inn) { %>
+                  <li><a href="/overganger?ut=<%= t.out.player.id %>&amp;inn=<%= k.player.id %>#planlegger">
+                    <strong><%= k.player.web_name %> inn</strong> / £<%= display.price(k.player.now_cost) %> mill.
+                    <% if (k.nextMatchCount != null && k.nextMatchCount !== 1) { %>
+                      <strong class="source-warning">R<%= round %> · <%= k.nextMatchCount ? k.nextMatchCount + ' kamper' : 'ingen kamp' %></strong>
+                    <% } %>
+                    <span class="dim">Form <%= display.number(k.player.form) %>, <%= display.number(k.matchCount) %> kamper på tre runder</span>
+                  </a></li>
+                <% } %>
+              </ul>
+            </details>
+          <% } %>
+        </div>
+      <% } %>
+      <a class="secondary" href="/overganger#planlegger">Se alle byttemuligheter</a>
+    </section>
+  </div>
+</section>

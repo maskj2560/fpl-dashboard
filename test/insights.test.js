@@ -460,7 +460,9 @@ test('buildCaptainAudit hopper over runder uten picks og gir null uten rader', (
 
 /** Live med xG-statistikk: { id: { g, xg, a, xa } }. */
 function luckLive(stats, points = {}) {
-  const extra = {};
+  const extra = Object.fromEntries(SQUAD.map(id => [id, {
+    goals_scored: 0, assists: 0, expected_goals: '0.0', expected_assists: '0.0',
+  }]));
   for (const [id, s] of Object.entries(stats)) {
     extra[id] = {
       goals_scored: s.g ?? 0,
@@ -512,14 +514,14 @@ test('buildLuckMeter teller kun den XI-en som faktisk spilte, per runde', () => 
   assert.equal(benched.luck, 18, 'spillertallet gjelder hele sesongen, også benkerunder');
 });
 
-test('buildLuckMeter behandler ugyldige xG-verdier som 0', () => {
+test('buildLuckMeter utelater runder med ugyldige xG-verdier', () => {
   const m = luck({
     picksByGw: new Map([[1, picksFor({ xi: XI })]]),
     liveByGw: new Map([[1, luckLive({ 3: { g: 1, xg: 'x' }, 8: { a: 1, xa: null } })]]),
     gws: [1],
   });
 
-  assert.equal(m.rows[0].luck, 9); // 1 × 6 + 1 × 3, NaN → 0
+  assert.equal(m, null);
 });
 
 test('buildLuckMeter gir null når xG-feltene mangler i samtlige runder', () => {
@@ -660,6 +662,7 @@ describe('assembleInsights', () => {
   let calls;
 
   const bootstrap = {
+    season: '2026/27',
     events: [
       { id: 1, finished: true, data_checked: true, most_captained: GLOBAL_ID },
       { id: 2, finished: true, data_checked: true, is_current: true, most_captained: GLOBAL_ID },

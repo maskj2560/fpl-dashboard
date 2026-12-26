@@ -9,7 +9,8 @@ import path from 'node:path';
 import config from '../config.js';
 import { formatDay, formatSigned } from './format.js';
 import { formatPrice, byId, currentEvent } from './analysis.js';
-import { getBootstrap, getPicks, FplError } from './fplClient.js';
+import { seasonOf } from './season.js';
+import { getBootstrap, getPicks, FplError, currentSeason, isStale, withFreshSources } from './fplClient.js';
 import { postToDiscord } from './notify.js';
 
 export const TICK_MS = 60 * 60_000;
@@ -200,6 +201,7 @@ export function parsePriceFile(text) {
     if (raw?.version !== FILE_VERSION || !raw.prices || typeof raw.prices !== 'object') return null;
     return {
       version: FILE_VERSION,
+      season: raw.season ?? null, teamId: raw.teamId ?? null,
       date: raw.date ?? null,
       prices: raw.prices,
       dayDiffs: Array.isArray(raw.dayDiffs) ? raw.dayDiffs : [],
@@ -279,7 +281,8 @@ async function loadSquadIds(bootstrap) {
 /** Siste rapport til kortet på /overganger — lazy fra disk, null før første endring. */
 export function getLastPriceChanges() {
   ensureLoaded();
-  return state?.lastDiff ?? null;
+  return state?.season && state.season === currentSeason() && state.teamId === config.fplTeamId
+    ? state.lastDiff ?? null : null;
 }
 
 /** Én runde. Kaster aldri — en feil skal ikke velte timeren. */
@@ -288,8 +291,11 @@ export async function _tick() {
   ticking = true;
   try {
     ensureLoaded();
-    const bootstrap = await getBootstrap();
+    const bootstrap = await withFreshSources(getBootstrap);
     const { elements, teams } = bootstrap;
+    const season = seasonOf(bootstrap);
+    if (!season || isStale(bootstrap)) return;
+    if (state?.season !== season || state?.teamId !== config.fplTeamId) state = null;
     const today = dateKey((hooks.now ?? Date.now)());
     const diffs = diffPrices(state?.prices ?? null, elements);
     const webhook = hooks.webhook ?? Boolean(config.discordWebhookUrl);
@@ -305,14 +311,15 @@ export async function _tick() {
     let dayDiffs = state?.dayDiffs ?? [];
     let lastDiff = state?.lastDiff ?? null;
     if (diffs.length) {
-      const squadIds = await (hooks.squad ?? loadSquadIds)(bootstrap);
+      const squadIds = await withFreshSources(() => (hooks.squad ?? loadSquadIds)(bootstrap));
       dayDiffs = state?.date === today ? mergeDiffs(dayDiffs, diffs) : diffs;
       lastDiff = buildPriceChanges({ diffs: dayDiffs, elements, squadIds, teamsById: byId(teams), date: today });
     }
     // Snapshotet lagres FØR posten: feiler Discord, dukker ikke samme endring
     // opp som «ny» neste time — og en redeploy dobbel-poster aldri.
+    if (season !== currentSeason()) return;
     persist({
-      version: FILE_VERSION,
+      version: FILE_VERSION, season, teamId: config.fplTeamId,
       date: today,
       prices: snapshotOf(elements),
       dayDiffs,

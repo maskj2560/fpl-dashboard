@@ -1,3 +1,4 @@
+import config from '../src/config.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -268,7 +269,7 @@ function mockBootstrap(elements) {
   const original = globalThis.fetch;
   globalThis.fetch = async (url) => {
     assert.match(String(url), /bootstrap-static\/$/, `uventet URL: ${url}`);
-    return { ok: true, status: 200, json: async () => ({ events: [], elements, teams: [...teamsById.values()] }) };
+    return { ok: true, status: 200, json: async () => ({ season: '2026/27', events: [{id: 1}], elements, teams: [...teamsById.entries()].map(([id,t]) => ({ ...t, id })) }) };
   };
   return () => {
     globalThis.fetch = original;
@@ -282,7 +283,7 @@ async function runTick({ state, elements, nowMs, webhook = true, squad = [] }) {
   const posts = [];
   _setHooks({
     now: () => nowMs,
-    load: () => state,
+    load: () => state ? { season: '2026/27', teamId: config.fplTeamId, ...state } : null,
     save: (s) => saved.push(structuredClone(s)),
     post: async (text) => posts.push(text),
     webhook,
@@ -300,6 +301,17 @@ async function runTick({ state, elements, nowMs, webhook = true, squad = [] }) {
 // Natt til 3. sep kl. 03:00 i Oslo.
 const NIGHT = Date.UTC(2026, 8, 3, 1, 0);
 const prevPrices = { ...snapshotOf(pool), 1: 140, 2: 102, 3: 104 };
+
+test('D6 ny sesong utløser ingen melding for gammel pris eller lag', async () => {
+  const { saved, posts } = await runTick({
+    state: { season: '2025/26', prices: {1:55}, lastDiff: { wrong: true } },
+    elements: [{ id: 1, now_cost: 63 }], nowMs: NIGHT,
+  });
+  assert.equal(posts.length, 0);
+  assert.equal(saved[0].season, '2026/27');
+  assert.equal(saved[0].prices[1], 63);
+  assert.equal(getLastPriceChanges(), null);
+});
 
 test('_tick tar første snapshot uten å poste', async () => {
   const { saved, posts } = await runTick({ state: null, elements: pool, nowMs: NIGHT, squad: [1, 2] });
@@ -376,7 +388,7 @@ test('dateKey gir Oslo-dato rundt midnatt', () => {
 
 test('parsePriceFile gir null ved ukjent versjon eller ugyldig JSON', () => {
   const ok = parsePriceFile(JSON.stringify({ version: 1, date: '2026-09-03', prices: { 1: 140 }, lastDiff: null, lastPostedDate: null }));
-  assert.deepEqual(ok, { version: 1, date: '2026-09-03', prices: { 1: 140 }, dayDiffs: [], lastDiff: null, lastPostedDate: null });
+  assert.deepEqual(ok, { version: 1, season: null, teamId: null, date: '2026-09-03', prices: { 1: 140 }, dayDiffs: [], lastDiff: null, lastPostedDate: null });
   assert.equal(parsePriceFile(JSON.stringify({ version: 2, prices: {} })), null, 'ukjent versjon');
   assert.equal(parsePriceFile(JSON.stringify({ version: 1 })), null, 'prices mangler');
   assert.equal(parsePriceFile('{ikke json'), null, 'ugyldig JSON');

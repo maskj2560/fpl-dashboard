@@ -11,6 +11,7 @@ function loadAppScript() {
   const noop = () => {};
   const context = {
     console,
+    URLSearchParams,
     document: {
       querySelector: () => null,
       querySelectorAll: () => [],
@@ -230,6 +231,17 @@ test('rivalNavAction rydder lagret rival som ikke finnes i ligaen lenger', () =>
 
 // ---- v1.7.1: sortering og filtrering som rene hjelpere --------------------
 
+test('spillertabellen legger ukjente tall bak null i begge retninger', () => {
+  for (const direction of ['ascending', 'descending']) {
+    for (const unknown of ['', '–', 'NaN', '0 feil']) {
+      assert.ok(app.sortCellDirection('0', unknown, 'num', direction) < 0);
+      assert.ok(app.sortCellDirection(unknown, '0', 'num', direction) > 0);
+    }
+  }
+  assert.ok(app.sortCellDirection('9', '10', 'num', 'ascending') < 0);
+  assert.ok(app.sortCellDirection('9', '10', 'num', 'descending') > 0);
+});
+
 test('compareCells sorterer tall numerisk og tekst med norsk locale', () => {
   assert.ok(app.compareCells('9', '10', 'num') < 0, '9 skal foran 10 numerisk');
   assert.ok(app.compareCells('Ødegaard', 'Aina', 'text') > 0, 'Ø etter A på norsk');
@@ -267,13 +279,12 @@ test('rad-taket på /spillere er 100', () => {
 
 // v1.13.2 (fiks 5): poll() svelget feil stille — «Sist oppdatert 12:30:05» ble
 // stående mens tallene under var minutter gamle.
-test('liveUpdatedText skiller mellom fersk henting og mistet kontakt', () => {
-  assert.equal(app.liveUpdatedText(true, '12:30:05'), 'Sist oppdatert 12:30:05');
-  assert.equal(
-    app.liveUpdatedText(false, '12:30:05'),
-    'Får ikke kontakt — prøver igjen om 1 min (sist OK 12:30:05)',
-  );
-  assert.equal(app.liveUpdatedText(false, null), 'Får ikke kontakt — prøver igjen om 1 min');
+test('liveUpdatedText lar tidspunktet stå ved feil og viser når klienten prøver igjen', () => {
+  const source = 'Spillerpoeng hentet 12:30';
+  assert.equal(app.liveUpdatedText(source), source);
+  assert.equal(app.liveUpdatedText(source, 'Oppdateringen mislyktes.'),
+    'Oppdateringen mislyktes. Viser siste brukbare data. Spillerpoeng hentet 12:30. Prøver igjen om ett minutt.');
+  assert.match(app.liveUpdatedText('Tidspunkt ukjent', 'Siste svar mangler poenggrunnlag.'), /Tidspunkt ukjent/);
 });
 
 // v1.13.2 (fiks 9): «Ingen kamper pågår akkurat nå» sa ingenting om når det
@@ -292,6 +303,8 @@ test('queryParam leser og dekoder verdien fra søkestrengen', () => {
   assert.equal(app.queryParam('?sok=Haaland&pos=4', 'sok'), 'Haaland');
   assert.equal(app.queryParam('?sok=De%20Bruyne', 'sok'), 'De Bruyne');
   assert.equal(app.queryParam('?sok=Luis+D%C3%ADaz', 'sok'), 'Luis Díaz');
+  assert.equal(app.queryParam('?sok=%', 'sok'), '%');
+  assert.equal(app.queryParam('?%=x&sok=%25', 'sok'), '%');
   assert.equal(app.queryParam('', 'sok'), null);
 });
 
@@ -316,6 +329,11 @@ const kort = (over = {}) => ({
   kommende: [{ runde: 3, motstander: 'LIV', hjemme: false, fdr: 4 }],
   dataAlder: 12,
   ...over,
+});
+
+test('spillerkortet beholder navnet fra tabellen når det ikke står i fullt navn', () => {
+  assert.match(app.playerCardHtml(kort({ navn: 'Ægir & Ås' })), /Ægir &amp; Ås/);
+  assert.doesNotMatch(app.playerCardHtml(kort()), /Haaland/);
 });
 
 test('playerCardHtml escaper navn og nyhetstekst', () => {
@@ -355,7 +373,7 @@ test('playerCardHtml viser tomtilstand når spilleren ikke har spilt', () => {
   const html = app.playerCardHtml(kort({ sisteKamper: [] }), '');
 
   assert.match(html, /Ingen spilte kamper ennå/);
-  assert.match(html, /6\.0/, 'nøkkeltallene skal vises uansett');
+  assert.match(html, /6,0/, 'nøkkeltallene skal vises uansett');
 });
 
 test('playerCardHtml lister bare dødballroller som faktisk er satt', () => {
@@ -379,7 +397,7 @@ test('playerCardHtml lar modaltittelen eie navnet — ingen dublett i brødtekst
 
   assert.ok(!html.includes('Erling Haaland'), 'navnet står allerede i modaltittelen');
   assert.doesNotMatch(html, /kort-navn/);
-  assert.match(html, /Man City · Angrep · £14\.1m/, 'linja under drakta består');
+  assert.match(html, /Man City · Angrep · £14,1 mill\./, 'linja under drakta består');
 });
 
 test('playerCardHtml vekter Form, Poeng og P/K over de sekundære tallene', () => {
@@ -387,10 +405,20 @@ test('playerCardHtml vekter Form, Poeng og P/K over de sekundære tallene', () =
 
   assert.equal((html.match(/kort-stat--stor/g) ?? []).length, 3, 'tre primærtall');
   assert.match(html, /class="kort-stat kort-stat--stor"><span class="kort-stat-navn">Form</);
-  assert.match(html, /class="kort-stat"><span class="kort-stat-navn">Eid %</);
+  assert.match(html, /class="kort-stat"><span class="kort-stat-navn">Eierandel \(%\)</);
 });
 
 // ---- v1.8.0: spillerduellen ----------------------------------------------
+
+test('ny sammenligning etter fristen viser fortsatt sesongtall uten utløpt kampmerke', () => {
+  const client = loadAppScript();
+  const player = { round: 'R3 · 1 kamp', poeng: '42' };
+  assert.equal(client.duelData(player).round, player.round);
+  client.document.querySelector = selector => selector === '[data-valid-until]' ? { hidden: false } : null;
+  const result = client.duelData(player);
+  assert.equal(result.round, null);
+  assert.equal(result.poeng, '42');
+});
 
 // Radenes dataset — tallene er strenger fra FPL, tomme dødballattributter
 // betyr «ingen rolle».
@@ -446,6 +474,17 @@ test('duelWinners lar laveste pris vinne og resten høyeste', () => {
   assert.equal(w.poeng, 'b');
 });
 
+test('duelHtml skiller ukjent verdi og null uten å kåre en vinner ved hull', () => {
+  const a = app.duelData(ds({ price: '', poeng: '0' }));
+  const b = app.duelData(ds({ price: '6.5', poeng: '' }));
+  const winners = app.duelWinners(a, b);
+  assert.equal(winners.pris, null);
+  assert.equal(winners.poeng, null);
+  const html = app.duelHtml(a, b, winners);
+  assert.match(html, /Poeng<\/th><td class="num">0<\/td><td class="num">–<\//);
+  assert.match(html, /Pris<\/th><td class="num">–<\/td><td class="num">6,5<\//);
+});
+
 test('duelWinners markerer ingen ved likhet', () => {
   const w = app.duelWinners(app.duelData(ds()), app.duelData(ds({ navn: 'Salah' })));
 
@@ -475,8 +514,8 @@ test('duelHtml escaper navn og markerer vinnercellene', () => {
 
   assert.ok(!html.includes('<script>'), 'uescapet spillernavn i duellen');
   assert.match(html, /&lt;script&gt;/);
-  assert.match(html, /<strong class="accent">5\.5<\/strong>/, 'billigste pris skal markeres');
-  assert.ok(!html.includes('<strong class="accent">12.5</strong>'), 'taperen skal ikke markeres');
+  assert.match(html, /<strong class="accent">5,5<\/strong>/, 'billigste pris skal markeres');
+  assert.ok(!html.includes('<strong class="accent">12,5</strong>'), 'taperen skal ikke markeres');
 });
 
 test('duelHtml gir hver spiller et hode med drakt, navn og klubb', () => {
@@ -567,7 +606,6 @@ test('app.js sorterer på data-sort før celletekst', () => {
   const code = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(code, /dataset\.sort \?\? /, 'applySort må lese data-sort før textContent');
   assert.match(code, /data-sort="/, 'render må sette data-sort på navnecellen');
-  assert.match(code, /openExplain/, 'åpne forklaringer må huskes mellom tikkene');
 });
 
 // v1.14.0 (T5): forsvarsbidrag — poenggivende fra 2025/26, aldri vist før.
@@ -625,11 +663,11 @@ test('playerCardHtml viser tidligere sesonger med prisreise og tomtilstand', () 
   }, '');
   assert.match(med, /Tidligere sesonger/);
   assert.match(med, /2025\/26/);
-  assert.match(med, /5\.5 → 6\.2/, 'prisreisen mangler');
+  assert.match(med, /5,5 → 6,2/, 'prisreisen mangler');
 
   const uten = app.playerCardHtml(kortBase, '');
   assert.match(uten, /Tidligere sesonger/);
-  assert.match(uten, /Første sesong i Premier League\./);
+  assert.match(uten, /Ingen sesonghistorikk registrert hos FPL\./);
 });
 
 test('playerCardHtml viser nyhetsdato og kildelenke med rel=noopener og escaper URL-en', () => {
@@ -656,7 +694,7 @@ test('playerCardHtml viser prisen i Siste kamper', () => {
     sisteKamper: [{ runde: 2, motstander: 'WOL', hjemme: true, poeng: 5, minutter: 90, mal: 1, assists: 0, xg: '0.93', xa: '0.40', bonus: 1, pris: '5.5' }],
   }, '');
   assert.match(html, /<th class="num">Pris<\/th>/, 'Pris-kolonna mangler');
-  assert.match(html, /£5\.5m/, 'prisen i runden mangler');
+  assert.match(html, /£5,5 mill\./, 'prisen i runden mangler');
 });
 
 test('playerCardHtml viser klausulrundene og ingenting uten dem', () => {
@@ -667,4 +705,35 @@ test('playerCardHtml viser klausulrundene og ingenting uten dem', () => {
   const tre = app.playerCardHtml({ ...kortBase, klausuler: [8, 16, 27] }, '');
   assert.match(tre, /runde 8, 16 og 27/);
   assert.ok(!app.playerCardHtml(kortBase, '').includes('Låneklausul'));
+});
+
+test('planleggeren teller klubb-ID, også når en intern bildekode mangler', () => {
+  const rules = app.evaluate(`plannerRules({
+    out: { id: 4, pos: 4, sellPrice: 56, lagId: 7 },
+    inn: { id: 5, pos: 4, pris: 59, lagId: 1 },
+    bank: 2,
+    squad: [{ id: 1, lagId: 1 }, { id: 2, lagId: 1 }, { id: 3, lagId: 1 }, { id: 4, lagId: 7 }],
+  })`);
+  assert.equal(rules.find(r => r.kode === 'klubbtak').ok, false);
+  assert.match(rules.find(r => r.kode === 'budsjett').tekst, /Mangler £0,1/);
+});
+
+test('planleggeren lar en framtidig eller udokumentert kostnad stå åpen', () => {
+  const cost = (gw, free) => app.evaluate(`plannerCost({ event: 3, hitCost: 4, freeTransfers: ${free} }, ${gw})`);
+  assert.equal(cost(3, 1), 0);
+  assert.equal(cost(3, 0), 4);
+  assert.equal(cost(4, 0), null);
+  assert.equal(cost(3, null), null);
+});
+
+test('rivalNavAction beholder valgt liga og normaliserer utgått rival uten omdirigering', () => {
+  const args = { leagueId: '12', validIds: new Set(['456', '789']), selected: '456' };
+  assert.deepEqual(
+    { ...app.rivalNavAction({ search: '?league=12', stored: '789', ...args }) },
+    { type: 'redirect', to: '/liga?league=12&rival=789' },
+  );
+  assert.deepEqual(
+    { ...app.rivalNavAction({ search: '?league=12&rival=999', stored: '789', ...args }) },
+    { type: 'normalize', to: '/liga?league=12&rival=456' },
+  );
 });

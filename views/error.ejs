@@ -4,10 +4,8 @@
   <% if (message) { %>
     <p><%= message %></p>
   <% } else { %>
-    <p>
-      Klarte ikke å hente eller vise dataene. Ofte er FPL-API-et midlertidig
-      utilgjengelig — prøv igjen om et øyeblikk, eller gå til <a href="/">dashbordet</a>.
-    </p>
+    <p>Vi kunne ikke vise dataene. Prøv igjen om et øyeblikk.</p>
   <% } %>
-  <p><a href="/" class="btn-link">Til dashbordet</a></p>
+  <p><a href="/" class="action" data-retry>Prøv igjen</a></p>
+  <p><a href="/" class="btn-link">Til oversikten</a></p>
 </section>

@@ -1,0 +1,49 @@
+<section class="home-section" id="scenarier">
+  <h2>Lagrede scenarier</h2>
+  <p role="status" tabindex="-1" id="scenario-state"><% if (!scenarios?.length) { %>Ingen lagrede simuleringer for denne sesongen.<% } %></p>
+  <% if (locals.ambiguousCount) { %><p class="source-warning">Vi kan ikke knytte <%= ambiguousCount %> eldre planer til riktig lag og sesong. De er utelatt.</p><% } %>
+  <% if (scenarios?.length) { %>
+    <p class="hint">Sammenlign med det du faktisk gjorde etter lagring. Vi bruker rå spillerpoeng for samme periode, fram til første faktiske bytte opphører eller siste observerte runde. Vi vekter verken kaptein eller benk.</p>
+  <% } %>
+  <% for (const s of scenarios ?? []) { const ev = s.evaluering; %>
+    <article class="scenario" id="scenario-<%= s.id %>" tabindex="-1">
+      <div class="scenario-head">
+        <h3><strong><%= s.name %></strong></h3>
+        <span>Runde <%= s.event %></span>
+        <button type="button" class="btn-delete" aria-label="Slett <%= s.name %>" data-scenario-delete="<%= s.id %>">Slett</button>
+      </div>
+      <p role="status"></p>
+      <ul class="scenario-moves">
+        <% for (const m of ev.perMove) { %>
+          <li>Ut <%= m.out.name %>, inn <%= m.in.name %><% if (m.diff != null) { %> (<%= display.signed(m.diff) %> før trekk)<% } %>
+          <% if (!ev.pending && m.coverage) { %><span class="dim"><%= m.coverage.observed %> av <%= m.coverage.expected %> runder</span><% } %></li>
+        <% } %>
+      </ul>
+      <% if (s.feasibility !== 'valid') { %><p class="source-warning">Uavklart ved lagring. Vi kunne ikke bekrefte at planen var gjennomførbar.</p><% } %>
+      <% if (s.snapshot) { %>
+        <p class="dim">Bank etter bytte ved lagring <%= s.snapshot.bankAfter == null ? 'ukjent' : '£' + display.price(s.snapshot.bankAfter) + ' mill' %>.
+        <%= s.snapshot.confirmed?.length ?? 0 %> bytter var allerede utført.</p>
+      <% } %>
+      <% if (ev.pending) { %>
+        <p><strong>Venter på runde <%= s.event %></strong>. <%= ev.plan.cost != null ? 'Beregnet trekk på ' + display.number(ev.plan.cost) + ' poeng.' : 'Poengtrekk ukjent.' %></p>
+        <% if (ev.perMove.length === 1) { const move = ev.perMove[0]; %>
+          <button type="button" class="secondary" data-revise data-name="<%= s.name %>" data-event="<%= s.event %>" data-out="<%= move.out.id %>" data-in="<%= move.in.id %>">Lag ny versjon</button>
+          <p class="dim">Bruk dagens tropp og behold originalen.</p>
+        <% } %>
+      <% } else { const comparison = display.scenarioComparison(ev); %>
+        <h4>Runde <%= display.interval(s.event, ev.window?.to) %> / <%= comparison.net ? 'Netto' : 'Poeng før trekk' %></h4>
+        <% if (!comparison.complete) { %><p class="source-warning">Grunnlaget er ufullstendig. Vi mangler poeng for minst ett alternativ.</p><% } %>
+        <dl class="exchange">
+          <% for (const [i, side] of [ev.plan, ev.actual].entries()) { %>
+            <div><dt><%= i ? 'Faktisk valg' : 'Planen' %></dt>
+            <dd><%= display.signed(comparison.values[i]) %></dd>
+            <dd class="dim"><%= display.signed(side.diff) %> før trekk. <%= side.cost == null ? 'Poengtrekk ukjent.' : 'Trekk på ' + display.number(side.cost) + ' poeng.' %></dd></div>
+          <% } %>
+        </dl>
+        <p class="hint">Det faktiske trekket her er det som kom i tillegg etter lagring.
+          Bokført trekk i hele runden <%= ev.actual.bookedCost == null ? 'ukjent' : display.number(ev.actual.bookedCost) + ' poeng' %>.</p>
+        <% if (ev.plan.after5) { %><p class="dim">Etter <%= ev.plan.after5.gws %> av 5 runder før trekk fikk planen <%= display.signed(ev.plan.after5.diff) %>, det faktiske valget <%= display.signed(ev.actual.after5?.diff) %>.</p><% } %>
+      <% } %>
+    </article>
+  <% } %>
+</section>

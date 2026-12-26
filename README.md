@@ -1,12 +1,26 @@
 # FPL-dashboard
 
 Selvhostet Fantasy Premier League-dashboard på norsk. Server-rendret
-Express 5 + EJS, ingen database, ingen byggesteg. All data hentes fra det
-åpne FPL-API-et — ingen innlogging eller API-nøkkel trengs for kjernen.
+Express 5 + EJS, ingen database eller byggesteg. Kjernen bruker det åpne
+FPL-API-et. Nyheter hentes fra RSS. AI og Discord er valgfrie.
 
-## Skjermbilder
+## Prøv med fiktive data
 
-Mørkt tema er standard; lyst tema og auto følger systemvalget.
+Med Node 22 eller 24, prosjektets avhengigheter og en lokal Playwright-installasjon
+med Chromium kan du åpne et isolert vindu fra prosjektroten.
+
+```powershell
+node scripts/preview/start.mjs frist
+```
+
+Åpne briefen og sjekk laget. Lukk vinduet før du bytter ut `frist` med
+`live` eller `ferdig`. Hver prøve har egen klokke og midlertidige planer.
+Se [femminuttersdemoen](scripts/preview/README.md) og
+[en sammenhengende uke](scripts/preview/WEEK.md).
+
+## Skjermbilder fra før redesignet
+
+Bildene viser den tidligere utgaven. Bruk prøven over for dagens grensesnitt.
 
 | Dashbord | Spillere | Mitt lag |
 | --- | --- | --- |
@@ -19,31 +33,28 @@ Mobil (390 px): [dashbord](docs/img/dashbord-mobil.png) ·
 
 | Side | Innhold | Status |
 |---|---|---|
-| `/` | Deadline-nedtelling, ukens flagg (med når nyheten ble meldt), toppform, mest kjøpt/solgt, «Runden i tall», FDR-matrise | ✅ |
-| `/spillere` | Full spillertabell med sortering, filtrering og søk (viser 100 rader om gangen), inkludert forsvarsbidrag. Spillerkortet viser statistikk etter posisjon, rank blant posisjonen, tidligere sesonger med prisreise og nyhetskilde | ✅ |
-| `/lag` | Mitt lag, kaptein- og transferanbefalinger, chip-planlegger, poeng og topp-prosent per runde | ✅ |
-| `/liga` | «Dine plasseringer» i de globale ligaene, miniliga-tabeller, differensial-analyse, liga-innsikt og «Rundens rapport» | ✅ |
-| `/overganger` | Regnskap for byttene, prisgevinst, «laget uten bytter», hva hvis-planlegger, prisendringer i natt og prisprognose | ✅ |
-| `/innsikt` | Sesonginnsikt: FPL-karrieren, merkedager, benkesløsing, kapteinsfasit, flaks, rundens XI | ✅ |
-| `/live` | Live-poeng med utfoldbar poengoppdeling per spiller + bonuskamp (BPS) per kamp; mellom runder vises neste avspark | ✅ |
-| `/brief` | Gameweek-brief (data + valgfri AI) + «Lagsjekk» før deadline (skade, karantene, blank runde, låneklausul) | ✅ |
-| `/nyheter` | FPL-nyheter fra RSS + valgfri AI-oppsummering | ✅ |
+| `/` | Runde, frist, risiko i laget og veien videre til neste valg | ✅ |
+| `/spillere` | Søk, filtrer og sorter spillere. Åpne spillerkort for detaljer | ✅ |
+| `/lag` | Publisert lag, beregnet tropp, kaptein, bytter og chips | ✅ |
+| `/liga` | Plassering, rivaler, kapteiner og runderapport | ✅ |
+| `/overganger` | Bytteregnskap, prisendringer og lagrede planer. Ingen bytter sendes til FPL | ✅ |
+| `/innsikt` | Sesonganalyse av benk, kaptein og mulige ellevere i ettertid | ✅ |
+| `/live` | Rapporterte poeng, anslått bonus og spillerbidrag | ✅ |
+| `/brief` | Lagsjekk og prioriteringer før fristen | ✅ |
+| `/nyheter` | RSS-artikler med kildestatus og valgfri oppsummering | ✅ |
 | `/api/brief.json` | Briefen som JSON | ✅ |
 | `/api/live.json` | Live-data som JSON (polles kun under kamper) | ✅ |
 | `/kalender.ics` | Kalenderabonnement (webcal): alle deadlines med varsel + troppens kamper | ✅ |
 | `POST /api/ai-rad` | AI-råd for laget ditt (krever `ANTHROPIC_API_KEY`) | ✅ |
 | `/health` | Helsesjekk: `status`, `features` (hvilke valgfrie funksjoner som er på — aldri verdiene) og `aiStats` (AI-kall og tokens per funksjon siden `since`; `null` uten AI) | ✅ |
 
-Pluss `/kalender.ics` (kalenderabonnement), `/offline` (frakoblet-side) og
-`/sw.js` (service worker). Appen er en PWA fra v1.12.0: «Legg til på
-hjemskjerm» gir eget ikon og standalone-visning; dataene caches aldri
-(alltid ferske fra FPL), kun stil, script, font og ikoner.
-
-Se `ROADMAP.md` for full plan og fremdrift.
+Service workeren (`/sw.js`) lagrer frakoblet-siden (`/offline`) og utvalgte
+versjonerte filer. Når nettet er borte, kan du prøve den opprinnelige
+adressen igjen. Laget og livepoengene krever nett.
 
 ## Lokal kjøring
 
-Krever Node 22+.
+Krever Node 22+. Vanlig serverstart leser `.env` og kan starte eksterne kall, varsling og skriving til datamappen. Bruk prøven ovenfor for isolert testing.
 
 ```bash
 npm install
@@ -93,13 +104,13 @@ src/services/      fplClient (eneste FPL-nettverkskall), cache (TTL+SWR),
                    analysis (ren logikk), format
 views/             EJS-views med felles layout
 public/            style.css, app.js (vanilla)
-test/              node:test — ren logikk + rute-tester, ingen nettverkskall
+test/              node:test med lokale testdata og HTTP på loopback
 ```
 
-Hver push kjøres gjennom GitHub Actions (`.github/workflows/ci.yml`): `npm ci`,
-lint og tester på Node 22 og 24. Lokalt gjør pre-push-hooken det samme.
+GitHub Actions kjører `npm ci`, lint og tester på Node 22 og 24 ved push og PR.
+En aktivert pre-push-hook kjører test og lint med lokal Node.
 
-FPL-API-et caches server-side (bootstrap 15 min, live 1 min osv.), med
-stale-while-revalidate og deduplisering — mange besøkende gir få API-kall.
-Ved 503 fra FPL («game is being updated») serveres sist kjente data med et
-banner i stedet for feil.
+FPL-klienten deler samtidige forespørsler og lagrer svar på serveren.
+Ved kildefeil kan du se eldre tall med forbehold eller en feilmelding hvis
+det ikke finnes brukbare data. Se [datagrunnlaget](docs/DATAGRUNNLAG.md)
+for kilder, poeng, frister og begrensninger.

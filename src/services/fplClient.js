@@ -1,5 +1,139 @@
 // ENESTE modul med nettverkskall mot FPL-API-et. Alt går via cache.js.
-import { getOrFetch, ageOf } from './cache.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { getOrFetch, ageOf, peek, dropPrefix } from './cache.js';
+import { roundContext, seasonOf, validGw } from './season.js';
+
+const context = new AsyncLocalStorage();
+const labels = {
+  bootstrap: 'Runder og spillere', fixtures: 'Kamper', live: 'Spillerpoeng',
+  entry: 'Lag', history: 'Historikk', picks: 'Oppstilling', transfers: 'Bytter',
+  league: 'Ligatabell', element: 'Spillerkort', dreamteam: 'Rundens XI',
+};
+const revisions = new WeakMap();
+const revisionOf = value => context.getStore()?.revisions.get(value) ?? revisions.get(value);
+let currentBootstrap = null;
+const observed = () => context.getStore()?.bootstrap ?? currentBootstrap;
+export const currentSeason = () => seasonOf(observed());
+const anonymous = new WeakMap();
+let nextId = 0;
+function seasonKey() {
+  const season = currentSeason();
+  const source = observed();
+  if (season || !source) return season ?? 'ukjent';
+  if (!anonymous.has(source)) anonymous.set(source, 'ukjent-' + ++nextId);
+  return anonymous.get(source);
+}
+const scopedKey = (key) => key === 'bootstrap' ? key : seasonKey() + ':' + key;
+export function cachedPicks(id, gw) {
+  const info = { family: 'picks', label: labels.picks, gw };
+  const value = peek(scopedKey('picks:' + id + ':' + gw), meta => Object.assign(info, meta));
+  if (value) {
+    info.count = value.picks.length;
+    context.getStore()?.sources.push(info);
+  }
+  return value;
+}
+export const isStale = (value) => revisionOf(value)?.stale === true;
+export const sourceTime = (value) => revisionOf(value)?.fetchedIso ?? null;
+
+function sourceState(fresh) {
+  return { fresh, sources: [], revisions: new WeakMap(), memo: new Map(), roundContext: null };
+}
+
+// Ny kontekst når jobben faktisk utføres, også om timeren ble satt timer før.
+export const withFreshSources = run => context.run(sourceState(true), run);
+
+export function requestSources(req, res, next) {
+  const state = sourceState(false);
+  res.locals.sources = state.sources;
+  Object.defineProperty(res.locals, 'roundContext', { enumerable: true, get: () => state.roundContext });
+  context.run(state, next);
+}
+
+export const dataContext = () => {
+  const state = context.getStore();
+  return { sources: state?.sources ?? [], roundContext: state?.roundContext ?? null };
+};
+
+const rows = (v) => Array.isArray(v) && v.every(x => x && typeof x === 'object' && !Array.isArray(x));
+const uniqueIds = (v, key = 'id') => rows(v) && v.every(x => Number.isSafeInteger(x[key]) && x[key] > 0)
+  && new Set(v.map(x => x[key])).size === v.length;
+
+function valid(family, data, gw, id) {
+  switch (family) {
+    case 'bootstrap': return uniqueIds(data?.events) && uniqueIds(data?.elements) && uniqueIds(data?.teams)
+      && data.events.length > 0 && data.elements.length > 0 && data.teams.length > 0
+      && data.events.every(e => validGw(e.id)) && data.elements.every(e => (e.scout_risks == null || rows(e.scout_risks))
+        && (e.news == null || typeof e.news === 'string'));
+    case 'fixtures': return uniqueIds(data) && data.every(f => Number.isInteger(f.team_h)
+      && Number.isInteger(f.team_a) && f.team_h !== f.team_a && (gw ? f.event === gw : f.event == null || validGw(f.event))
+      && (f.stats == null || (rows(f.stats) && f.stats.every(s => rows(s.a ?? []) && rows(s.h ?? [])))));
+    case 'live': return uniqueIds(data?.elements) && data.elements.every(e => e.stats && typeof e.stats === 'object'
+      && (e.explain == null || (rows(e.explain) && e.explain.every(x => rows(x.stats ?? [])))));
+    case 'picks': return data?.picks?.length > 0 && uniqueIds(data?.picks, 'element') && uniqueIds(data.picks, 'position')
+      && (data.entry_history?.event == null || data.entry_history.event === gw);
+    case 'entry': return data?.id == null ? typeof data?.name === 'string' || rows(data?.leagues?.classic) : data.id === id;
+    case 'history': return rows(data?.current) && (data.chips == null || rows(data.chips));
+    case 'transfers': return rows(data) && data.every(t => validGw(t.event) && (t.entry == null || t.entry === id)
+      && Number.isInteger(t.element_in) && t.element_in > 0 && Number.isInteger(t.element_out) && t.element_out > 0);
+    case 'league': return rows(data?.standings?.results) && typeof data?.league?.name === 'string'
+      && (data.league.id == null || data.league.id === id);
+    case 'element': return rows(data?.fixtures) && rows(data?.history);
+    case 'dreamteam': return rows(data?.team);
+    default: return false;
+  }
+}
+
+function sourced(key, fetcher, options) {
+  const state = context.getStore();
+  // Lås én bootstrap-verdi per visning før sesongavhengige nøkler opprettes.
+  if (state && key !== 'bootstrap' && !state.bootstrap) {
+    return getBootstrap().then(() => sourced(key, fetcher, options));
+  }
+  const scoped = scopedKey(key);
+  if (state?.memo.has(scoped)) return state.memo.get(scoped);
+  const [family, second, third] = key.split(':');
+  const gw = family === 'picks' ? Number(third) : ['fixtures', 'live', 'dreamteam'].includes(family) ? Number(second) || null : null;
+  const info = { family, label: labels[family], gw, count: null, fetchedIso: null, ageSec: null, stale: false, error: null };
+  state?.sources.push(info);
+  const pending = getOrFetch(scoped, async () => {
+    try {
+      const data = await fetcher();
+      if (!valid(family, data, gw, Number(second))) {
+        throw Object.assign(new FplError('Ugyldig FPL-svar for ' + family, 502, { retryable: false }), { category: 'format' });
+      }
+      updatingSince.delete(scoped);
+      if (family === 'bootstrap') {
+        if (currentBootstrap && !seasonOf(currentBootstrap)) dropPrefix('ukjent-');
+        currentBootstrap = data;
+      }
+      return data;
+    } catch (err) {
+      if (err.status === 503) updatingSince.set(scoped, now());
+      throw err;
+    }
+  }, { ...options, fresh: state?.fresh, observe: meta => Object.assign(info, meta) }).then(data => {
+    revisions.set(data, info);
+    state?.revisions.set(data, info);
+    info.count = (Array.isArray(data) ? data : data.picks ?? data.elements ?? data.current
+      ?? data.standings?.results ?? data.history ?? data.team)?.length ?? 1;
+    if (state) {
+      if (family === 'bootstrap') state.bootstrap = data;
+      if (family === 'fixtures') state.fixtures = data;
+      if (family === 'bootstrap' || family === 'fixtures') {
+        state.roundContext = roundContext(state.bootstrap, state.fixtures, now());
+        if (gw || isStale(state.fixtures)) state.roundContext.fixturesComplete = false;
+      }
+    }
+    return data;
+  }, err => {
+    info.error = String(err?.category ?? err?.status ?? 'nettverk');
+    throw err;
+  });
+  state?.memo.set(scoped, pending);
+  return pending;
+}
+
 
 const BASE = 'https://fantasy.premierleague.com/api/';
 // FPL-API-et kan avvise kall uten nettleser-lignende User-Agent.
@@ -13,14 +147,17 @@ const RETRY_DELAYS = [500, 1500];
 // Settes ved 503 «The game is being updated» — views viser da et banner.
 // Stale data serveres videre fra cachen (SWR), så siden krasjer ikke.
 // Tidsstemplet: banneret slukkes automatisk UPDATING_TTL_MS etter siste 503
-// selv om ingen kall lykkes i mellomtiden (før kunne det henge til neste
-// vellykkede henting, i praksis 15 min), og enhver suksess nullstiller det.
+// selv om ingen kall lykkes. Kun samme nøkkel kan friskmelde kilden.
 const UPDATING_TTL_MS = 5 * 60_000;
-let updatingSince = null;
+const updatingSince = new Map();
 let now = () => Date.now();
 
 export function isGameUpdating() {
-  return updatingSince != null && now() - updatingSince < UPDATING_TTL_MS;
+  for (const [key, since] of updatingSince) {
+    if (now() - since >= UPDATING_TTL_MS) updatingSince.delete(key);
+    else if (key === 'bootstrap' || key.startsWith(seasonKey() + ':')) return true;
+  }
+  return false;
 }
 
 /** Overstyrer klokken (for tester). null = tilbake til Date.now. */
@@ -40,7 +177,11 @@ const STALE_BANNER_LIVE_MS = 10 * 60_000;
 export function staleInfo(gw = null, { finished = false } = {}) {
   const key = gw == null ? 'bootstrap' : finished ? `live:${gw}:hist` : `live:${gw}`;
   const cap = gw == null ? STALE_BANNER_MS : STALE_BANNER_LIVE_MS;
-  const age = ageOf(key);
+  const used = context.getStore()?.sources.find(s => gw == null ? s.family === 'bootstrap' : s.family === 'live' && s.gw === gw);
+  if (used) return used.ageSec == null ? null : {
+    ageSec: used.ageSec, tooOld: !finished && used.ageSec * 1000 > cap, fetchedIso: used.fetchedIso,
+  };
+  const age = ageOf(scopedKey(key));
   if (age == null) return null;
   return {
     ageSec: Math.round(age / 1000),
@@ -74,19 +215,20 @@ async function fplFetch(path) {
 
       if (res.status === 503) {
         // «The game is being updated» — løser seg ikke på sekunder, ikke retry.
-        updatingSince = now();
         throw new FplError('FPL-API-et oppdateres (503)', 503, { retryable: false });
       }
       if (res.status === 404) {
-        throw new FplError(`Ikke funnet hos FPL: ${path}`, 404, { retryable: false });
+        throw new FplError('Ikke funnet hos FPL', 404, { retryable: false });
       }
       if (!res.ok) {
-        throw new FplError(`FPL-API-et svarte ${res.status} for ${path}`, res.status);
+        throw new FplError(`FPL-API-et svarte ${res.status} for ${path.split('/')[0]}`, res.status);
       }
 
-      const data = await res.json();
-      updatingSince = null;
-      return data;
+      try {
+        return await res.json();
+      } catch {
+        throw Object.assign(new FplError('Uleselig FPL-svar', 502, { retryable: false }), { category: 'format' });
+      }
     } catch (err) {
       if (err instanceof FplError && !err.retryable) throw err;
       lastError = err;
@@ -96,7 +238,7 @@ async function fplFetch(path) {
 }
 
 export function getBootstrap() {
-  return getOrFetch('bootstrap', () => fplFetch('bootstrap-static/'), { ttl: 15 * MIN });
+  return sourced('bootstrap', () => fplFetch('bootstrap-static/'), { ttl: 15 * MIN });
 }
 
 /**
@@ -107,13 +249,13 @@ export function getBootstrap() {
  */
 export function getFixtures(gw) {
   const path = gw ? `fixtures/?event=${gw}` : 'fixtures/';
-  return getOrFetch(`fixtures:${gw ?? 'alle'}`, () => fplFetch(path), {
+  return sourced(`fixtures:${gw ?? 'alle'}`, () => fplFetch(path), {
     ttl: gw ? 1 * MIN : 15 * MIN,
   });
 }
 
 export function getElementSummary(playerId) {
-  return getOrFetch(`element:${playerId}`, () => fplFetch(`element-summary/${playerId}/`), {
+  return sourced(`element:${playerId}`, () => fplFetch(`element-summary/${playerId}/`), {
     ttl: 30 * MIN,
   });
 }
@@ -124,16 +266,18 @@ export function getElementSummary(playerId) {
  * samme mønster som staleInfo().
  */
 export function elementSummaryAgeSec(playerId) {
-  const age = ageOf(`element:${playerId}`);
+  const used = context.getStore()?.sources.find(s => s.family === 'element');
+  if (used) return used.ageSec;
+  const age = ageOf(scopedKey(`element:${playerId}`));
   return age == null ? null : Math.round(age / 1000);
 }
 
 export function getEntry(teamId) {
-  return getOrFetch(`entry:${teamId}`, () => fplFetch(`entry/${teamId}/`), { ttl: 5 * MIN });
+  return sourced(`entry:${teamId}`, () => fplFetch(`entry/${teamId}/`), { ttl: 5 * MIN });
 }
 
 export function getEntryHistory(teamId) {
-  return getOrFetch(`history:${teamId}`, () => fplFetch(`entry/${teamId}/history/`), {
+  return sourced(`history:${teamId}`, () => fplFetch(`entry/${teamId}/history/`), {
     ttl: 5 * MIN,
   });
 }
@@ -147,19 +291,19 @@ export function getEntryHistory(teamId) {
  * alltid via getEntryHistory.
  */
 export function getEntryHistoryHistoric(teamId) {
-  return getOrFetch(`history:${teamId}:hist`, () => fplFetch(`entry/${teamId}/history/`), {
+  return sourced(`history:${teamId}:hist`, () => fplFetch(`entry/${teamId}/history/`), {
     ttl: 360 * MIN,
   });
 }
 
 export function getEntryTransfers(teamId) {
-  return getOrFetch(`transfers:${teamId}`, () => fplFetch(`entry/${teamId}/transfers/`), {
+  return sourced(`transfers:${teamId}`, () => fplFetch(`entry/${teamId}/transfers/`), {
     ttl: 5 * MIN,
   });
 }
 
 export function getPicks(teamId, gw) {
-  return getOrFetch(`picks:${teamId}:${gw}`, () => fplFetch(`entry/${teamId}/event/${gw}/picks/`), {
+  return sourced(`picks:${teamId}:${gw}`, () => fplFetch(`entry/${teamId}/event/${gw}/picks/`), {
     ttl: 5 * MIN,
   });
 }
@@ -172,13 +316,13 @@ export function getPicks(teamId, gw) {
  * en pågående runde herfra ville vært timegammel.
  */
 export function getPicksHistoric(teamId, gw) {
-  return getOrFetch(`picks:${teamId}:${gw}:hist`, () => fplFetch(`entry/${teamId}/event/${gw}/picks/`), {
+  return sourced(`picks:${teamId}:${gw}:hist`, () => fplFetch(`entry/${teamId}/event/${gw}/picks/`), {
     ttl: 360 * MIN,
   });
 }
 
 export function getLive(gw) {
-  return getOrFetch(`live:${gw}`, () => fplFetch(`event/${gw}/live/`), { ttl: 1 * MIN });
+  return sourced(`live:${gw}`, () => fplFetch(`event/${gw}/live/`), { ttl: 1 * MIN });
 }
 
 /**
@@ -193,7 +337,7 @@ export function getLive(gw) {
  * `finished`; live-siden måler den med staleInfo(gw, { finished: true }).
  */
 export function getLiveHistoric(gw) {
-  return getOrFetch(`live:${gw}:hist`, () => fplFetch(`event/${gw}/live/`), { ttl: 360 * MIN });
+  return sourced(`live:${gw}:hist`, () => fplFetch(`event/${gw}/live/`), { ttl: 360 * MIN });
 }
 
 /**
@@ -203,11 +347,11 @@ export function getLiveHistoric(gw) {
  * utvalget ikke lenger endrer seg.
  */
 export function getDreamTeam(gw) {
-  return getOrFetch(`dreamteam:${gw}`, () => fplFetch(`dream-team/${gw}/`), { ttl: 360 * MIN });
+  return sourced(`dreamteam:${gw}`, () => fplFetch(`dream-team/${gw}/`), { ttl: 360 * MIN });
 }
 
 export function getLeagueStandings(leagueId, page = 1) {
-  return getOrFetch(
+  return sourced(
     `league:${leagueId}:${page}`,
     () => fplFetch(`leagues-classic/${leagueId}/standings/?page_standings=${page}`),
     { ttl: 5 * MIN },

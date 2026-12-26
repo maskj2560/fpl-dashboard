@@ -1,8 +1,14 @@
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLive, topBps, assembleLive, EXPLAIN_LABELS } from '../src/services/live.js';
 import { clear as cacheClear, _setNow as cacheSetNow, _flush as cacheFlush } from '../src/services/cache.js';
-import { _setNow as fplSetNow } from '../src/services/fplClient.js';
+import { _setNow as fplSetNow, requestSources } from '../src/services/fplClient.js';
+
+// Sist test simulerer to ligaer for en bestemt manager. Frys samme grunnlag
+// på CI og lokalt før live.js leser config, uten å lese en privat miljøfil.
+process.env.FPL_TEAM_ID = '12345';
+process.env.LEAGUE_IDS = '';
+mock.method(process, 'loadEnvFile', () => {}, { times: 1 });
+const { buildLive, topBps, assembleLive, EXPLAIN_LABELS } = await import('../src/services/live.js');
 
 const bootstrap = {
   teams: [
@@ -70,6 +76,11 @@ test('topBps markerer mine spillere og gir tom liste før avspark', () => {
   assert.deepEqual(noStats.rows, [], 'uten bps-statistikk finnes ingen kamp');
 });
 
+test('sluttfløyta alene betyr ikke at FPL har publisert bonus', () => {
+  const race = topBps(raceFixture({ finished_provisional: true }), elementsById, teamsById);
+  assert.equal(race.source, 'estimat');
+});
+
 test('topBps tar med maks fem spillere', () => {
   const many = bps([[10, 50], [11, 45], [12, 40], [13, 35], [14, 30], [15, 25]]);
   const elements = new Map(elementsById);
@@ -102,7 +113,7 @@ test('effective ganger med kapteinsmultiplikator og nuller benken', () => {
   const result = buildLive({
     bootstrap,
     gw: 1,
-    fixtures: [{ event: 1, team_h: 1, team_a: 2, started: true, finished: true, minutes: 90 }],
+    fixtures: [{ id: 1, event: 1, team_h: 1, team_a: 2, started: true, finished: true, minutes: 90 }],
     live: liveStats([
       [10, { total_points: 8, minutes: 90, bonus: 0 }],
       [11, { total_points: 5, minutes: 90, bonus: 0 }],
@@ -125,7 +136,7 @@ test('effective ganger med kapteinsmultiplikator og nuller benken', () => {
       ['Raya', 0, true, false],
     ],
   );
-  assert.equal(result.totalLive, 21);
+  assert.equal(result.totalLive, null); // 3/15
   assert.equal(result.myPlayers[0].team, 'ARS');
 });
 
@@ -134,7 +145,10 @@ test('buildLive legger poengoppdelingen på hver spiller med norske etiketter og
   const result = buildLive({
     bootstrap,
     gw: 1,
-    fixtures: [{ event: 1, team_h: 1, team_a: 2, started: true, finished: true, minutes: 90 }],
+    fixtures: [
+      { id: 1, event: 1, team_h: 1, team_a: 2, started: true, finished: true, minutes: 90 },
+      { id: 2, event: 1, team_h: 2, team_a: 1, started: true, finished: true, minutes: 90 },
+    ],
     live: liveStats([
       [
         10,
@@ -166,13 +180,13 @@ test('buildLive legger poengoppdelingen på hver spiller med norske etiketter og
   });
 
   assert.deepEqual(result.myPlayers[0].explain, [
-    { label: 'Minutter', points: 2, value: 90 },
-    { label: 'Mål', points: 8, value: 2 },
-    { label: 'Bonus', points: 3, value: 3 },
-    { label: 'Forsvarsbidrag', points: 2, value: 13 },
+    { label: 'Minutter', points: 2, value: 90, fixture: 1, match: 'ARS – CHE' },
+    { label: 'Mål', points: 8, value: 2, fixture: 1, match: 'ARS – CHE' },
+    { label: 'Bonus', points: 3, value: 3, fixture: 1, match: 'ARS – CHE' },
+    { label: 'Forsvarsbidrag', points: 2, value: 13, fixture: 2, match: 'CHE – ARS' },
   ], 'gult kort uten poeng og verdi utelates; begge kampene er med');
   assert.deepEqual(result.myPlayers[1].explain, [], 'tomt explain gir tom liste, aldri undefined');
-  assert.deepEqual(result.myPlayers[2].explain, [{ label: 'nytt_felt', points: 1, value: 4 }], 'ukjent identifikator vises som seg selv');
+  assert.deepEqual(result.myPlayers[2].explain, [{ label: 'nytt_felt', points: 1, value: 4, fixture: 1, match: 'ARS – CHE' }], 'ukjent identifikator vises som seg selv');
   assert.equal(EXPLAIN_LABELS.clean_sheets, 'Nullere');
   assert.equal(EXPLAIN_LABELS.penalties_saved, 'Straffe reddet');
 
@@ -185,6 +199,19 @@ test('buildLive legger poengoppdelingen på hver spiller med norske etiketter og
     picks: { picks: [{ element: 10, position: 1, multiplier: 1 }] },
   });
   assert.deepEqual(utenLive.myPlayers[0].explain, []);
+  assert.equal(utenLive.myPlayers[0].points, null);
+  assert.equal(utenLive.totalReported, null);
+  assert.equal(utenLive.totalLive, null);
+  assert.deepEqual(utenLive.coverage, { observed: 0, expected: 15 });
+
+  const nullfaktor = buildLive({
+    bootstrap, gw: 1,
+    picks: { picks: [{ element: 10, position: 1, multiplier: 0 }] },
+  });
+  assert.equal(nullfaktor.myPlayers[0].reported, 0);
+  assert.equal(nullfaktor.totalLive, null);
+  assert.equal(nullfaktor.myPlayers[0].points, null);
+  assert.equal(nullfaktor.myPlayers[0].bonusPublished, null);
 });
 
 test('pick uten element i bootstrap dropper spilleren, ikke siden', () => {
@@ -208,7 +235,8 @@ test('pick uten element i bootstrap dropper spilleren, ikke siden', () => {
     console.warn = warn;
   }
   assert.deepEqual(result.myPlayers.map((p) => p.name), ['Saka']);
-  assert.equal(result.totalLive, 4);
+  assert.equal(result.totalLive, null);
+  assert.deepEqual(result.coverage, { observed: 1, expected: 15 });
 });
 
 test('bonusestimat vises for pågående kamp selv når en ferdig kamp ga bonus (dobbel runde)', () => {
@@ -216,16 +244,41 @@ test('bonusestimat vises for pågående kamp selv når en ferdig kamp ga bonus (
     bootstrap,
     gw: 1,
     fixtures: [
-      { event: 1, team_h: 1, team_a: 2, started: true, finished: true, stats: [confirmedBonus([[10, 3]])] },
-      { event: 1, team_h: 1, team_a: 2, started: true, finished: false, stats: [bps([[10, 40]])] },
+      { id: 1, event: 1, team_h: 1, team_a: 2, started: true, finished: true, stats: [confirmedBonus([[10, 3]])] },
+      { id: 2, event: 1, team_h: 1, team_a: 2, started: true, finished: false, stats: [bps([[10, 40]])] },
     ],
     // total_points inneholder allerede de bekreftede 3 bonuspoengene fra kamp 1.
-    live: liveStats([[10, { total_points: 12, minutes: 135, bonus: 3 }]]),
+    live: liveStats([[10, { total_points: 12, minutes: 135, bonus: 3 }, [
+      { fixture: 1, stats: [{ identifier: 'bonus', points: 3, value: 3 }] },
+      { fixture: 2, stats: [{ identifier: 'minutes', points: 1, value: 45 }] },
+    ]]]),
     picks: { picks: [{ element: 10, position: 1, multiplier: 1 }] },
   });
 
   assert.equal(result.myPlayers[0].bonusEst, 3, 'estimatet fra kampen som pågår');
   assert.equal(result.myPlayers[0].effective, 15);
+});
+
+test('manglende kampforklaring endrer ikke rapportert kapteinsbidrag i en dobbelrunde', () => {
+  const fixtures = [321, 20].map(id => ({ id, team_h: 1, team_a: 2, started: true }));
+  const picks = { picks: [{ element: 10, position: 3, multiplier: 2, is_captain: true }] };
+  const explain = [{ fixture: 20, stats: [
+    { identifier: 'minutes', points: 2, value: 60 },
+    { identifier: 'goals_scored', points: 5, value: 1 },
+    { identifier: 'assists', points: 3, value: 1 },
+  ] }];
+  const player = total_points => buildLive({ bootstrap, gw: 3, fixtures, picks,
+    live: liveStats([[10, { total_points, bonus: 2, minutes: 150 }, explain]]),
+  }).myPlayers[0];
+  assert.equal(player(14).reported, 28);
+  assert.deepEqual(player(14).explanationGap, { explained: 10, difference: 4, missing: ['ARS – CHE'] });
+  explain.unshift({ fixture: 321, stats: [
+    { identifier: 'minutes', points: 2, value: 90 },
+    { identifier: 'bonus', points: 2, value: 2 },
+  ] });
+  assert.equal(player(14).explanationGap, null);
+  assert.deepEqual(player(12).explanationGap, { explained: 14, difference: -2, missing: [] });
+  assert.equal(player(null).explanationGap, null);
 });
 
 test('bonusestimat fra to samtidige kamper summeres per spiller', () => {
@@ -284,12 +337,31 @@ test('anyLive og nextKickoff utledes fra rundens kamper', () => {
   assert.equal(during.nextKickoff, null, 'ingen kamper igjen som ikke har startet');
 });
 
+test('Live viser aktive kamper før kommende og ferdige, med stabil avsparksrekkefølge', () => {
+  const early = '2026-09-12T13:00:00Z';
+  const late = '2026-09-12T15:00:00Z';
+  const fixtures = [
+    { id: 11, started: true, finished_provisional: true, kickoff_time: early },
+    { id: 8, started: false, kickoff_time: null },
+    { id: 2, started: false, kickoff_time: late },
+    { id: 7, started: true, kickoff_time: late },
+    { id: 9, started: true, kickoff_time: early },
+    { id: 3, started: true, kickoff_time: late },
+  ];
+  const order = () => buildLive({ bootstrap, gw: 1, fixtures }).matches.map(f => f.id);
+  assert.deepEqual(order(), [9, 3, 7, 2, 8, 11]);
+  assert.equal(fixtures[0].id, 11);
+  fixtures[3].stats = [bps([[10, 60]])];
+  assert.deepEqual(order(), [9, 3, 7, 2, 8, 11]);
+});
+
 test('matches speiler stilling og status fra fixtures', () => {
   const result = buildLive({
     bootstrap,
     gw: 1,
     fixtures: [
       {
+        id: 17,
         event: 1,
         team_h: 1,
         team_a: 2,
@@ -303,6 +375,7 @@ test('matches speiler stilling og status fra fixtures', () => {
   });
   assert.deepEqual(result.matches, [
     {
+      id: 17,
       home: 'ARS',
       away: 'CHE',
       homeCode: 3,
@@ -373,16 +446,22 @@ test('dobbeltrunde: publisert bonus og estimat holdes atskilt paa samme rad', ()
     bootstrap,
     gw: 1,
     fixtures: [
-      { event: 1, team_h: 1, team_a: 2, started: true, finished: true, stats: [confirmedBonus([[10, 3]])] },
-      { event: 1, team_h: 1, team_a: 2, started: true, finished: false, stats: [bps([[10, 40]])] },
+      { id: 1, event: 1, team_h: 1, team_a: 2, started: true, finished: true, stats: [confirmedBonus([[10, 3]])] },
+      { id: 2, event: 1, team_h: 1, team_a: 2, started: true, finished: false, stats: [bps([[10, 40]])] },
     ],
     // total_points inneholder de 3 publiserte bonuspoengene fra kamp 1.
-    live: liveStats([[10, { total_points: 12, minutes: 135, bonus: 3 }]]),
+    live: liveStats([[10, { total_points: 12, minutes: 135, bonus: 3 }, [
+      { fixture: 1, stats: [{ identifier: 'bonus', points: 3, value: 3 }] },
+      { fixture: 2, stats: [{ identifier: 'minutes', points: 1, value: 45 }] },
+    ]]]),
     picks: { picks: [{ element: 10, position: 1, multiplier: 1 }] },
   });
 
   assert.equal(result.myPlayers[0].bonusPublished, 3, 'fra den ferdige kampen');
   assert.equal(result.myPlayers[0].bonusEst, 3, 'fra kampen som paagaar');
+  assert.equal(result.myPlayers[0].bonusIncluded, 3);
+  assert.equal(result.myPlayers[0].matchCount, 2);
+  assert.equal(result.myPlayers[0].minutes, 135);
   assert.equal(result.myPlayers[0].effective, 15, 'kun estimatet legges til');
 });
 
@@ -454,7 +533,7 @@ test('ved floeyta slaas estimatet av, bare publisert bonus staar igjen', () => {
   assert.equal(result.myPlayers[0].effective, 9);
 });
 
-test('payloaden har ingen døde felter', () => {
+test('payloaden eksponerer rapportert poeng og avstemmingsgrunnlag', () => {
   const result = buildLive({
     bootstrap,
     gw: 1,
@@ -463,28 +542,64 @@ test('payloaden har ingen døde felter', () => {
     picks: { picks: [{ element: 10, position: 1, multiplier: 1 }] },
   });
   assert.deepEqual(Object.keys(result).sort(), [
-    'anyLive',
-    'finished',
-    'gameweek',
-    'leagues',
-    'matches',
-    'myPlayers',
-    'nextKickoff',
-    'totalLive',
+    'anyLive', 'bookedNet', 'bookedPoints', 'checked', 'coverage', 'finished', 'gameweek',
+    'leagueErrors', 'leagues', 'matches', 'myPlayers', 'nextKickoff', 'roundContext',
+    'sources', 'totalLive', 'totalReported', 'transferCost',
   ]);
   assert.deepEqual(Object.keys(result.myPlayers[0]).sort(), [
-    'bonusEst',
-    'bonusPublished',
-    'effective',
-    'explain',
-    'isCaptain',
-    'minutes',
-    'name',
-    'onBench',
-    'points',
-    'team',
-    'teamCode',
+    'bonusEst', 'bonusIncluded', 'bonusPending', 'bonusPublished', 'effective', 'explain',
+    'explanationGap', 'id', 'isCaptain', 'isViceCaptain', 'matchCount', 'minutes', 'multiplier', 'name',
+    'onBench', 'points', 'reported', 'team', 'teamCode',
   ]);
+  assert.equal(result.totalReported, null);
+  assert.equal(result.totalLive, null);
+  assert.equal(result.checked, false);
+  assert.equal(result.bookedPoints, null);
+  assert.equal(result.bookedNet, null);
+  assert.equal(result.transferCost, null);
+  assert.deepEqual(result.coverage, { observed: 1, expected: 15 });
+  assert.equal(result.myPlayers[0].id, 10);
+  assert.equal(result.myPlayers[0].multiplier, 1);
+  assert.equal(result.myPlayers[0].reported, 3);
+  assert.equal(result.myPlayers[0].isViceCaptain, false);
+});
+
+test('bokført netto følger faktisk chipfaktor, auto-bytte og historikkens totalendring', () => {
+  const args = {
+    bootstrap: { ...bootstrap, events: [{ id: 2, finished: true, data_checked: true }] },
+    gw: 2,
+    live: liveStats([
+      [10, { total_points: 0, minutes: 0, bonus: 0 }],
+      [11, { total_points: 6, minutes: 90, bonus: 0 }],
+      [12, { total_points: 3, minutes: 90, bonus: 0 }],
+    ]),
+    picks: { active_chip: '3xc', picks: [
+      { element: 10, position: 1, multiplier: 0, is_captain: true },
+      { element: 11, position: 2, multiplier: 3, is_vice_captain: true },
+      { element: 12, position: 12, multiplier: 1 },
+    ] },
+  };
+  // Fyll de øvrige plassene med reelle nullpoeng, ellers er totalsummen ukjent.
+  args.bootstrap.elements = [...bootstrap.elements];
+  for (let position = 3; position <= 15; position++) {
+    if (position === 12) continue;
+    const id = 100 + position;
+    args.bootstrap.elements.push({ id, team: 2, web_name: 'Spiller ' + position });
+    args.picks.picks.push({ element: id, position, multiplier: position <= 11 ? 1 : 0 });
+    args.live.elements.push({ id, stats: { total_points: 0, bonus: 0 } });
+  }
+  const history = (points, total_points) => ({ current: [
+    { event: 1, total_points: 50 },
+    { event: 2, points, total_points, event_transfers_cost: 4 },
+  ] });
+  const result = buildLive({ ...args, history: history(17, 67) });
+  assert.equal(result.totalReported, 21);
+  assert.equal(result.myPlayers[1].isViceCaptain, true);
+  assert.equal(result.myPlayers[2].reported, 3);
+  assert.equal(result.bookedPoints, 17);
+  assert.equal(result.transferCost, 4);
+  assert.equal(result.bookedNet, 17);
+  assert.equal(buildLive({ ...args, history: history(21, 71) }).bookedNet, null);
 });
 
 test('buildLive legger teamCode på mine spillere og homeCode/awayCode på kamper', () => {
@@ -518,12 +633,12 @@ test('buildLive setter finished fra rundens finished-flagg i bootstrap', () => {
 // 10 min slo til. Ferdig runde skal derfor BEVISST leses fra 6 t-lageret;
 // pågående runde skal fortsatt fornyes etter 1 min. (v1.12.2: 6 t-lageret har
 // egen nøkkel `live:N:hist` — fellen er lukket ved kilden.)
-const liveBootstrap = (finished) => ({
+const liveBootstrap = (finished, data_checked = finished) => ({
   ...bootstrap,
-  events: [{ id: 2, is_current: true, finished }],
+  events: [{ id: 2, is_current: true, finished, data_checked }],
 });
 
-async function assembleTwiceTwoMinutesApart(finished) {
+async function assembleTwiceTwoMinutesApart(finished, checked = finished) {
   const calls = [];
   const originalFetch = globalThis.fetch;
   let t = 1_000_000;
@@ -534,7 +649,7 @@ async function assembleTwiceTwoMinutesApart(finished) {
     const u = String(url);
     calls.push(u);
     const json = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
-    if (u.endsWith('bootstrap-static/')) return json(liveBootstrap(finished));
+    if (u.endsWith('bootstrap-static/')) return json(liveBootstrap(finished, checked));
     if (u.includes('fixtures/')) return json([]);
     if (u.endsWith('event/2/live/')) return json({ elements: [] });
     return json('', 404); // picks/entry/liga: mykt fravær
@@ -557,11 +672,56 @@ test('assembleLive henter en ferdig runde via 6 t-lageret: ett kall på to minut
   const r = await assembleTwiceTwoMinutesApart(true);
   assert.equal(r.first.gameweek, 2);
   assert.equal(r.first.finished, true);
+  assert.equal(r.first.checked, true);
   assert.equal(r.liveFetches, 1, 'ferdig runde skal ikke revalideres etter 1 min');
+});
+
+test('assembleLive fornyer en ferdigspilt, ukontrollert runde', async () => {
+  const r = await assembleTwiceTwoMinutesApart(true, false);
+  assert.equal(r.first.finished, true);
+  assert.equal(r.first.checked, false);
+  assert.equal(r.liveFetches, 2);
 });
 
 test('assembleLive fornyer en pågående runde etter 1 min: to kall på to minutter', async () => {
   const r = await assembleTwiceTwoMinutesApart(false);
   assert.equal(r.first.finished, false);
   assert.equal(r.liveFetches, 2, 'pågående runde skal revalideres (SWR) etter 1 min');
+});
+
+test('assembleLive viser siste kontrollerte runde og beholder friske delkilder', async (t) => {
+  cacheClear();
+  t.after(cacheClear);
+  const json = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const u = String(url);
+    if (u.endsWith('bootstrap-static/')) return json({ ...bootstrap, events: [
+      { id: 2, finished: true, data_checked: true },
+      { id: 3, finished: true, data_checked: false },
+    ] });
+    if (u.endsWith('fixtures/?event=2')) return json([raceFixture({ event: 2, finished: true })]);
+    if (u.endsWith('event/2/live/')) return json('', 503);
+    if (u.endsWith('event/2/picks/')) return json('', 404);
+    if (u.endsWith('/history/')) return json({ current: [] });
+    if (u.endsWith('/entry/12345/')) return json({ leagues: { classic: [
+      { id: 50, league_type: 'x' }, { id: 60, league_type: 'x' },
+    ] } });
+    if (u.includes('leagues-classic/50/')) return json('', 503);
+    if (u.includes('leagues-classic/60/')) return json({ league: { name: 'Liga' }, standings: { results: [] } });
+    return json('', 404);
+  });
+  const result = await new Promise((resolve, reject) => {
+    requestSources({}, { locals: {} }, () => assembleLive().then(resolve, reject));
+  });
+  assert.equal(result.gameweek, 2);
+  assert.equal(result.checked, true);
+  assert.equal(result.anyLive, false);
+  assert.equal(result.roundContext.checkedGw, 2);
+  assert.equal(result.matches.length, 1);
+  assert.equal(result.totalReported, null);
+  assert.deepEqual(result.leagues, [{ name: 'Liga', top: [] }]);
+  assert.equal(result.leagueErrors, 1);
+  assert.equal(result.sources.find((s) => s.family === 'live').error, '503');
+  assert.equal(result.sources.find((s) => s.family === 'picks').error, '404');
+  assert.ok(result.sources.find((s) => s.family === 'fixtures').fetchedIso);
 });

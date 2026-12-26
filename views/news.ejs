@@ -12,16 +12,24 @@
     return /^https?:\/\//i.test(url) ? url : '#';
   }
 %>
-<section class="page-head">
-  <h1>FPL-nyheter</h1>
-  <p class="dim"><%= aiEnabled ? 'AI-oppsummert med jevne mellomrom fra britiske kilder.' : 'Rå feed-liste. Sett ANTHROPIC_API_KEY for norsk AI-oppsummering.' %></p>
-</section>
+<% const coverage = locals.feedCoverage; %>
+<header class="page-head">
+  <h1>Nyheter</h1>
+  <% if (coverage) { %>
+    <p class="<%= coverage.stale || coverage.observed < coverage.expected ? 'source-warning' : 'dim' %>">
+      <%= coverage.observed %> av <%= coverage.expected %> kilder svarte.
+      <% if (coverage.stale && items.length) { %>Viser eldre saker.<% } %>
+      <% if (coverage.fetchedIso) { %>Sist hentet <%= formatDateTime(coverage.fetchedIso) %>.<% } %>
+    </p>
+  <% } %>
+  <p class="hint">Sjekk usikre spillere mot <a href="/brief">rundebriefen</a> før du tar et valg.</p>
+</header>
 
 <% if (points.length > 0) { %>
   <section class="card card-wide card-ai">
     <h2>
       <span class="h2-title"><span class="ai-badge">AI</span> Oppsummering</span>
-      <% if (generatedAt) { %><span class="dim">generert <%= new Date(generatedAt).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' }) %><% if (nextUpdateAt) { %> · neste tidligst <%= new Date(nextUpdateAt).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' }) %><% } %></span><% } %>
+      <% if (generatedAt) { %><span class="dim">Oppdatert <%= formatDateTime(generatedAt) %><% if (nextUpdateAt) { %>. Neste oppdatering tidligst <%= formatDateTime(nextUpdateAt) %>.<% } %></span><% } %>
     </h2>
     <ul class="rec-list">
       <% for (const p of points) { %><li><%- bold(p) %></li><% } %>
@@ -29,17 +37,24 @@
   </section>
 <% } %>
 
-<section class="card card-wide">
+<section class="home-section news-stream">
   <h2>Siste saker</h2>
   <% if (items.length === 0) { %>
-    <p class="empty">Fant ingen saker akkurat nå. Kildene kan være nede — prøv igjen om litt, eller pek <code>NEWS_FEEDS</code> mot andre RSS-adresser.</p>
+    <p class="empty"><%= coverage?.observed === 0 ? 'Kunne ikke hente nyheter. Prøv igjen om litt.' : 'Fant ingen saker i kildene som svarte.' %>
+    <a href="/brief">Se rundebriefen</a></p>
   <% } %>
   <ul class="news-list">
     <% for (const i of items) { %>
       <li>
-        <a href="<%= safeLink(i.link) %>" rel="noopener" target="_blank"><%= i.title %></a>
-        <% if (i.description) { %><p class="news-lead"><%= i.description %></p><% } %>
-        <span class="dim"><%= i.source %><% if (i.published) { %> · <%= formatDay(i.published) %> kl. <%= formatTime(i.published) %><% } %></span>
+        <div class="news-meta"><strong><%= i.source || 'Ukjent kilde' %></strong>
+          <% if (i.published && formatDay(i.published) !== '–') { %>
+            <time datetime="<%= i.published %>"><%= formatDay(i.published) %> kl. <%= formatTime(i.published) %></time>
+          <% } else { %>Publiseringstid ukjent<% } %>
+        </div>
+        <div>
+          <a href="<%= safeLink(i.link) %>" rel="noopener noreferrer" target="_blank"><%= i.title %><span class="sr-only"> (åpnes i ny fane)</span></a>
+          <% if (i.description) { %><p class="news-lead"><%= i.description %></p><% } %>
+        </div>
       </li>
     <% } %>
   </ul>

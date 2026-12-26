@@ -1,3 +1,11 @@
+import { createHash } from 'node:crypto';
+import { RULES } from './season.js';
+
+// Nøkkelen avgrenser kostnad per funksjon. Fingeravtrykket avgrenser
+// hvilke svar som kan brukes uten å omgå funksjonens minsteintervall.
+export function fingerprint(facts) {
+  return createHash('sha256').update(JSON.stringify([RULES.verified, config.fplTeamId, facts])).digest('hex');
+}
 // Felles Claude API-service. Brukes av nyheter, AI-brief og transfer-rådgiver.
 // Kostnadsdisiplin: hard cache med minimumsintervall per nøkkel + in-flight dedup.
 import fs from 'node:fs';
@@ -99,6 +107,7 @@ export function parseCacheFile(text, { appVersion, nowMs }) {
       const at = e?.generatedAt;
       if (!entryText || !Number.isFinite(at) || at > nowMs || nowMs - at > CACHE_MAX_AGE_MS) continue;
       entries[key] = { text: entryText, generatedAt: at };
+      if (typeof e.basis === 'string') entries[key].basis = e.basis;
     }
     return { entries };
   } catch {
@@ -209,9 +218,10 @@ export function isEnabled() {
  * Gjør aldri nettverkskall: sidevisninger bruker denne, oppfriskeren
  * generate(). Slik kan ingen sidevisning blokkere på en Claude-rundtur.
  */
-export function getCached(cacheKey) {
+export function getCached(cacheKey, basis) {
   ensureStore();
-  return store.get(cacheKey) ?? null;
+  const entry = store.get(cacheKey);
+  return basis != null && basis !== entry?.basis ? null : entry ?? null;
 }
 
 function getClient() {
@@ -242,24 +252,29 @@ export async function generate({
   prompt,
   maxTokens = 2000,
   swr = false,
+  basis,
 }) {
   if (!isEnabled()) return null;
   ensureStore();
-  const cached = store.get(cacheKey);
-  if (cached && now() - cached.generatedAt < minIntervalMs) return cached;
+  const previous = store.get(cacheKey);
+  const cached = getCached(cacheKey, basis);
+  if (previous && now() - previous.generatedAt < minIntervalMs) return cached;
 
   if (cached && swr) {
     // Stale: svar med gammel tekst nå, forny i bakgrunnen — men ikke før
     // backoff-vinduet etter forrige feil er over.
     if (!inFailureBackoff(cacheKey)) {
-      startGeneration({ cacheKey, system, prompt, maxTokens, cached });
+      startGeneration({ cacheKey, basis, system, prompt, maxTokens, cached });
     }
     return cached;
   }
 
-  if (inFlight.has(cacheKey)) return inFlight.get(cacheKey);
+  if (inFlight.has(cacheKey)) {
+    const pending = await inFlight.get(cacheKey);
+    return basis != null && basis !== pending?.basis ? null : pending;
+  }
   if (inFailureBackoff(cacheKey)) return cached ?? null;
-  return startGeneration({ cacheKey, system, prompt, maxTokens, cached });
+  return startGeneration({ cacheKey, basis, system, prompt, maxTokens, cached });
 }
 
 function inFailureBackoff(cacheKey) {
@@ -268,7 +283,7 @@ function inFailureBackoff(cacheKey) {
 }
 
 /** Selve API-kallet, med in-flight dedup. Kaster aldri. */
-function startGeneration({ cacheKey, system, prompt, maxTokens, cached }) {
+function startGeneration({ cacheKey, basis, system, prompt, maxTokens, cached }) {
   const existing = inFlight.get(cacheKey);
   if (existing) return existing;
 
@@ -286,7 +301,7 @@ function startGeneration({ cacheKey, system, prompt, maxTokens, cached }) {
         .join('\n')
         .trim();
       console.log(
-        `AI-kall: ${cacheKey} modell=${res.model} inn=${res.usage?.input_tokens ?? '?'} ut=${res.usage?.output_tokens ?? '?'} tokens`
+        `AI-kall: ${cacheKey.split(/[:\d]/)[0]} modell=${res.model} inn=${res.usage?.input_tokens ?? '?'} ut=${res.usage?.output_tokens ?? '?'} tokens`
       );
       if (!text) {
         // Tomt svar (f.eks. avkortet) — behold forrige, og vent før nytt forsøk.
@@ -296,6 +311,7 @@ function startGeneration({ cacheKey, system, prompt, maxTokens, cached }) {
       }
       record(cacheKey, { ok: true, model: res.model, usage: res.usage });
       const entry = { text, generatedAt: now() };
+      if (basis != null) entry.basis = basis;
       store.set(cacheKey, entry);
       lastFailureAt.delete(cacheKey);
       persistStore();
