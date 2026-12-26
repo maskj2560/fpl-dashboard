@@ -258,6 +258,18 @@ test('layout.ejs har nøyaktig ett inline-script, og det bærer nonce', async ()
   assert.match(inline[0], /nonce="testnonce"/);
 });
 
+test('layout.ejs har returlenke til marsk.no i hovedmenyen', async () => {
+  const html = await renderView('layout', layoutLocals('/lag'));
+  const nav = html.match(/<nav aria-label="Hovedmeny">([\s\S]*?)<\/nav>/)[1];
+  const links = [...nav.matchAll(/<a\b([^>]*\bhref="https:\/\/marsk\.no\/"[^>]*)>([^<]*)<\/a>/g)];
+  assert.equal(links.length, 1);
+  const [, attributes, label] = links[0];
+  assert.equal(label, 'marsk.no');
+  assert.match(attributes, /\baria-label="Til marsk\.no"/);
+  assert.match(attributes, /\breferrerpolicy="no-referrer"/);
+  assert.doesNotMatch(attributes, /\s(?:target|aria-current)=/);
+});
+
 const NAV = [
   ['/', 'Dashbord'],
   ['/spillere', 'Spillere'],

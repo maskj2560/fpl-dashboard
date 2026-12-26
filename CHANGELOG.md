@@ -7,6 +7,10 @@ og prosjektet følger [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- Returlenke til marsk.no i hovedmenyen.
+
 ## [1.15.0] - 2026-09-07
 
 «Kostnadskontroll» på `feat/ai-cache-kostnad-v1150`: sjekkpunkt D remålt fra

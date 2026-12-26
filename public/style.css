@@ -318,6 +318,12 @@ a:hover {
   scroll-snap-align: start;
 }
 
+.topbar nav .marsk-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .topbar nav a:hover {
   color: var(--topbar-text);
   background: var(--topbar-hover);
