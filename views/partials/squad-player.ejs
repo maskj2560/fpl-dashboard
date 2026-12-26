@@ -1,0 +1,13 @@
+<% const { player, pick, matches, state } = slot;
+   const role = pick.is_captain ? 'Kaptein' : pick.is_vice_captain ? 'Visekaptein' : '';
+%>
+<div id="spiller-<%= player.id %>" tabindex="-1" class="chip<%= pick.is_captain ? ' chip-captain' : '' %><%= reserve ? ' chip-bench' : '' %>">
+  <%- include('club-shirt', { team: teamsById.get(player.team), keeper: player.element_type === 1 }) %>
+  <span class="chip-name"><%= player.web_name %></span>
+  <span class="chip-meta"><%= teamsById.get(player.team)?.short_name ?? '?' %> / <%= POSITIONS_SHORT[player.element_type] %> / <%= display.price(player.now_cost) %></span>
+  <% if (role) { %><strong class="pitch-role"><%= role %></strong><% } %>
+  <% if (reserve) { %><span class="chip-meta">Benk <%= reserve %></span><% } %>
+  <% if (state && state.code !== 'a') { %><strong class="risk"><%= state.label %><% if (!state.conflict && state.chance != null) { %> · <%= state.chance %> %<% } %></strong><% } %>
+  <% if (slot.clubKnown === false) { %><strong class="risk">Klubb ukjent</strong><% } %>
+  <% if (matches && matches.length !== 1) { %><strong class="risk">R<%= fromGw %> / <%= matches.length === 0 ? 'Uten kamp' : matches.length + ' kamper' %></strong><% } %>
+</div>

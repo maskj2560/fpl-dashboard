@@ -1,6 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { knownLeagueCount, globalStandings } from '../src/services/leagues.js';
+import { knownLeagueCount, globalStandings, rivalScope } from '../src/services/leagues.js';
+
+test('Rivalvelgeren skiller sesong, lag og liga og hopper over ukjent kontekst', () => {
+  const scope = rivalScope('2026/27', 42, 777);
+  assert.ok(scope);
+  assert.equal(scope, rivalScope('2026/27', 42, 777));
+  assert.notEqual(scope, rivalScope('2027/28', 42, 777));
+  assert.notEqual(scope, rivalScope('2026/27', 97, 777));
+  assert.notEqual(scope, rivalScope('2026/27', 42, 778));
+  assert.equal(rivalScope(null, 42, 777), null);
+  assert.equal(rivalScope('2026/27', null, 777), null);
+  assert.equal(rivalScope('2026/27', 42, null), null);
+});
 
 // Testene kjører i rekkefølge og deler modultilstanden med vilje: poenget er
 // at tallet oppdateres i bakgrunnen og aldri blokkerer den som spør.

@@ -1,16 +1,17 @@
 // «Spiller-pakka» (v1.8.0): spillerkort, differensialer og dødballtakere.
 // Rene funksjoner + én assemble som henter. Importerer ALDRI ai.js —
 // hele pakka koster 0 AI-kall i alle tilstander.
-import { getBootstrap, getElementSummary } from './fplClient.js';
+import { decimal, roundContext, uniqueFixtures } from './season.js';
+import { getBootstrap, getElementSummary, getFixtures, isStale } from './fplClient.js';
 import {
   POSITIONS,
   POSITIONS_SHORT,
-  STATUS_LABELS,
+  availability,
   formatPrice,
   teamFdrMap,
   translateFplNews,
 } from './analysis.js';
-import { formatDay } from './format.js';
+import { formatNewsDate } from './format.js';
 
 const SISTE_KAMPER = 5;
 const KOMMENDE_KAMPER = 3;
@@ -50,7 +51,7 @@ const STATS_FELLES = Object.freeze([
  */
 function posisjonsStats(element) {
   const felt = STATS_PER_POSISJON[element.element_type] ?? STATS_PER_POSISJON[3];
-  return [...felt, ...STATS_FELLES].map(([navn, key]) => ({ navn, verdi: element[key] ?? 0 }));
+  return [...felt, ...STATS_FELLES].map(([navn, key]) => ({ navn, verdi: element[key] ?? null }));
 }
 
 /**
@@ -74,9 +75,7 @@ function rangeringAv(element, elementTypes) {
 export const DIFF_TERSKLER = Object.freeze([5, 10, 15]);
 const DIFF_TOPP = 10;
 const DIFF_VINDU = 3;
-// Lag uten kamper i vinduet mangler i teamFdrMap — midt på skalaen er den
-// ærligste antakelsen: verken bonus eller straff for ukjent program.
-const FDR_FALLBACK = 3.5;
+// En spiller uten kamp eller kjent FDR får ingen plassering.
 
 /** Motstanderens korte navn ut fra kampen og hvem spilleren spiller for. */
 function opponentShort(fixture, teamsById) {
@@ -139,7 +138,8 @@ export function buildPlayerCard({ element, teamsById, summary, elementTypes }) {
       fdr: f.difficulty,
     }));
 
-  const nytt = translateFplNews(element.news);
+  const state = availability(element);
+  const nytt = state.conflict ? null : translateFplNews(element.news);
 
   return {
     id: element.id,
@@ -160,13 +160,13 @@ export function buildPlayerCard({ element, teamsById, summary, elementTypes }) {
     xa: element.expected_assists,
     minutter: element.minutes,
     status: element.status,
-    statusTekst: STATUS_LABELS[element.status] ?? element.status,
+    statusTekst: state.conflict ? state.detail : state.label,
     nytt: nytt || null,
     // 57 spillere hadde news_added uten nyhet 4. sep — datoen betyr ingenting
     // uten teksten. Kilden er en klubbside; kun https slipper gjennom.
-    nyttMeldt: nytt && element.news_added ? formatDay(element.news_added) : null,
+    nyttMeldt: nytt ? formatNewsDate(element.news_added) : null,
     nyttKilde: String(element.scout_news_link ?? '').startsWith('https://') ? element.scout_news_link : null,
-    spillesjanse: element.chance_of_playing_next_round ?? null,
+    spillesjanse: state.chance,
     stats: posisjonsStats(element),
     rangering: rangeringAv(element, elementTypes),
     sesonger,
@@ -183,13 +183,13 @@ export function buildPlayerCard({ element, teamsById, summary, elementTypes }) {
     },
     // Forsvarsbidrag (poenggivende fra 2025/26): summen og delene den er
     // bygget av. Under halvparten av spillerne har verdi — 0 er en ekte
-    // tilstand, ikke manglende data, så feltene er alltid tall.
+    // tilstand, og null betyr at målingen mangler.
     forsvar: {
-      dc: element.defensive_contribution ?? 0,
-      cbi: element.clearances_blocks_interceptions ?? 0,
-      rec: element.recoveries ?? 0,
-      tk: element.tackles ?? 0,
-      per90: element.defensive_contribution_per_90 ?? 0,
+      dc: element.defensive_contribution ?? null,
+      cbi: element.clearances_blocks_interceptions ?? null,
+      rec: element.recoveries ?? null,
+      tk: element.tackles ?? null,
+      per90: element.defensive_contribution_per_90 ?? null,
     },
     sisteKamper,
     kommende,
@@ -198,7 +198,7 @@ export function buildPlayerCard({ element, teamsById, summary, elementTypes }) {
 
 /** Spillbar spiller med målt form — grunnkravet for å være differensial. */
 function erAktuell(element) {
-  return element.status === 'a' && element.minutes > 0 && parseFloat(element.form) > 0;
+  return availability(element).code === 'a' && element.minutes > 0 && decimal(element.form) > 0;
 }
 
 function en1(n) {
@@ -223,8 +223,8 @@ export function buildDifferentials({ elements, fixtures, fromGw, teamsById }) {
 
   const fdrByTeam = teamFdrMap(fixtures ?? [], fromGw, DIFF_VINDU);
 
-  const scored = aktuelle.map((e) => {
-    const fdr3 = en1(fdrByTeam.get(e.team) ?? FDR_FALLBACK);
+  const scored = aktuelle.filter(e => fdrByTeam.has(e.team) && decimal(e.selected_by_percent) != null).map((e) => {
+    const fdr3 = en1(fdrByTeam.get(e.team));
     const team = teamsById?.get(e.team) ?? null;
     const score = en1(parseFloat(e.form) * (6 - fdr3));
     return {
@@ -233,7 +233,7 @@ export function buildDifferentials({ elements, fixtures, fromGw, teamsById }) {
       row: {
         id: e.id,
         navn: e.web_name,
-        lag: team ? { kort: team.short_name, kode: team.code, navn: team.name } : null,
+        lag: team ? { id: team.id, kort: team.short_name, kode: team.code, navn: team.name } : null,
         posKort: POSITIONS_SHORT[e.element_type] ?? null,
         pris: formatPrice(e.now_cost),
         form: e.form,
@@ -252,7 +252,7 @@ export function buildDifferentials({ elements, fixtures, fromGw, teamsById }) {
       // «9.0» over «36.0».
       const topp = scored
         .filter((s) => s.eidTall < prosent)
-        .sort((a, b) => b.score - a.score)
+        .sort((a, b) => b.score - a.score || a.row.id - b.row.id)
         .slice(0, DIFF_TOPP);
       const maks = topp.length > 0 ? topp[0].score : 0;
       return {
@@ -296,7 +296,7 @@ export function buildSetPieceTable({ elements, teams }) {
 
   for (const [rolle, felt] of Object.entries(DODBALL_ROLLER)) {
     const kandidater = elements
-      .filter((e) => e[felt] != null && perTeam.has(e.team))
+      .filter(e => Number.isInteger(e[felt]) && e[felt] > 0 && perTeam.has(e.team))
       .sort((a, b) => a[felt] - b[felt]);
     for (const e of kandidater) {
       const rad = perTeam.get(e.team);
@@ -313,15 +313,26 @@ export function buildSetPieceTable({ elements, teams }) {
  * ikke finnes — ruta gjør det om til 404.
  */
 export async function assemblePlayerCard(id) {
-  const { elements, teams, element_types } = await getBootstrap();
+  const bootstrap = await getBootstrap();
+  const { elements, teams, element_types } = bootstrap;
   const element = elements.find((e) => e.id === id);
   if (!element) return null;
 
-  const summary = await getElementSummary(id);
-  return buildPlayerCard({
+  const [summary, fixtures] = await Promise.all([getElementSummary(id), getFixtures().catch(() => [])]);
+  const { nextGw, fixturesComplete } = roundContext(bootstrap, fixtures);
+  // Bruk samme terminliste som på lag og brief, også ved flyttet kamp.
+  const schedule = nextGw ? uniqueFixtures(fixtures).filter(f => f.event >= nextGw && (f.team_h === element.team || f.team_a === element.team))
+    .sort((a,b) => a.event - b.event || Date.parse(a.kickoff_time) - Date.parse(b.kickoff_time))
+    .map(f => ({ ...f, is_home: f.team_h === element.team, difficulty: f.team_h === element.team ? f.team_h_difficulty : f.team_a_difficulty })) : [];
+  const card = buildPlayerCard({
     element,
     teamsById: new Map(teams.map((t) => [t.id, t])),
-    summary,
+    summary: { ...summary, fixtures: schedule },
     elementTypes: element_types,
   });
+  const scheduleComplete = Boolean(card.lag && fixturesComplete && !isStale(fixtures) && !isStale(bootstrap));
+  const count = schedule.filter(f => f.event === nextGw).length;
+  const state = availability(element);
+  return { ...card, nextGw, nextMatches: count || (nextGw && scheduleComplete ? 0 : null), scheduleComplete,
+    statusKode: state.code, motstrid: state.conflict };
 }

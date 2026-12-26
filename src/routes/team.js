@@ -1,17 +1,18 @@
 import { Router } from 'express';
 import { buildChipPlan, describeRec, CHIPS, CHIP_LABELS } from '../services/chips.js';
+import { isEnabled } from '../services/ai.js';
 import config from '../config.js';
-import { getBootstrap, getFixtures, getEntry, getEntryHistory, getPicks, FplError } from '../services/fplClient.js';
+import { getBootstrap, getFixtures, getEntry, isStale } from '../services/fplClient.js';
+import { squadFor, recommendationsFor } from '../services/squad.js';
+import { fixturesComplete, roundContext } from '../services/season.js';
 import {
-  captainSuggestions,
-  transferOutCandidates,
-  transferInCandidates,
   rankGraph,
   rankTable,
   formatPrice,
-  nextEvent,
-  POSITIONS_SHORT,
   resolvePicks,
+  POSITIONS_SHORT,
+  availability,
+  nextOpponents,
   formationOf,
   resolvedGw,
   byId,
@@ -25,35 +26,42 @@ router.get('/', async (req, res, next) => {
     return res.renderPage('no-team', { title: 'Mitt lag' });
   }
   try {
-    const [bootstrap, fixtures, entry, history] = await Promise.all([
-      getBootstrap(),
-      getFixtures(),
-      getEntry(config.fplTeamId),
-      getEntryHistory(config.fplTeamId),
+    const bootstrap = await getBootstrap();
+    const [fixtures, entry, team] = await Promise.all([
+      getFixtures().catch(() => []),
+      getEntry(config.fplTeamId).catch(() => ({})),
+      squadFor(bootstrap, config.fplTeamId),
     ]);
-    const { events, elements, teams } = bootstrap;
-    const upcoming = nextEvent(events);
-    const gw = resolvedGw(events);
-
-    let picks = null;
-    if (gw >= 1) {
-      try {
-        picks = await getPicks(config.fplTeamId, gw);
-      } catch (err) {
-        if (!(err instanceof FplError && err.status === 404)) throw err;
-        // 404 = ingen picks for denne GW-en ennå (f.eks. før sesongstart)
-      }
-    }
-
-    const elementsById = byId(elements);
+    const { events, teams } = bootstrap;
+    const { nextGw } = roundContext(bootstrap);
+    const scheduleKnown = nextGw && !isStale(bootstrap) && !isStale(fixtures) && fixturesComplete(bootstrap, fixtures);
+    const { history } = team;
+    const locked = events.find(e => e.is_current && !e.finished);
+    const showLocked = Boolean(locked && team.current);
+    const picks = showLocked ? team.current : team.picks;
+    const gw = showLocked ? locked.id : team.basis?.gw ?? resolvedGw(events);
+    const fromGw = nextGw ?? gw;
     const teamsById = byId(teams);
-    const fromGw = upcoming?.id ?? gw;
+    const nextMatches = scheduleKnown ? nextOpponents(fixtures, nextGw) : null;
 
     let squadView = null;
     let recommendations = null;
     let chipPlan = null;
     if (picks) {
-      const squad = resolvePicks(picks.picks, elementsById);
+      const slots = showLocked
+        ? resolvePicks(picks.picks, byId(bootstrap.elements)).sort((a,b) => a.pick.position - b.pick.position)
+        : team.squad;
+      const squad = slots.map(slot => {
+        const { player } = slot;
+        const state = availability(player);
+        const issues = [];
+        if (state.code !== 'a') issues.push(state.detail);
+        const clubKnown = teamsById.has(player.team);
+        if (!clubKnown) issues.push('Klubb ukjent');
+        const matches = nextMatches && clubKnown ? nextMatches.get(player.team) ?? [] : null;
+        if (matches?.length === 0) issues.push('Uten kamp');
+        return { ...slot, state, clubKnown, matches, issues };
+      });
       const starters = squad.filter((s) => s.pick.position <= 11);
       const bench = squad.filter((s) => s.pick.position >= 12);
       const byLine = {
@@ -64,25 +72,19 @@ router.get('/', async (req, res, next) => {
       };
       squadView = {
         byLine,
+        alerts: squad.filter(slot => slot.issues.length),
         bench,
-        entryHistory: picks.entry_history,
+        basis: showLocked ? { kind: 'published', gw, sourceGw: gw, inherited: false, warning: team.basis.warning }
+          : team.basis,
+        entryHistory: picks.entry_history ?? {},
         activeChip: picks.active_chip,
         formation: formationOf(starters),
       };
 
-      const squadPlayers = squad.map((s) => s.player);
-      const squadIds = new Set(squadPlayers.map((p) => p.id));
-      const bank = picks.entry_history.bank;
-      const outs = transferOutCandidates(squadPlayers, fixtures, fromGw);
-      recommendations = {
-        captains: captainSuggestions(squadPlayers, fixtures, fromGw),
-        transfers: outs.map((o) => ({
-          out: o,
-          inn: transferInCandidates(o.player, elements, squadIds, bank, fixtures, fromGw),
-        })),
-      };
-      // Chip-planleggeren (v1.9.0): ren funksjon over data som alt er hentet.
-      chipPlan = buildChipPlan({
+      const squadPlayers = team.squad.map(s => s.player);
+      recommendations = recommendationsFor(team, fixtures);
+      if (nextGw && team.canAdvise && !team.basis.warning && scheduleKnown &&
+        squadPlayers.every(p => teamsById.has(p.team))) chipPlan = buildChipPlan({
         events,
         fixtures,
         teams,
@@ -95,6 +97,8 @@ router.get('/', async (req, res, next) => {
 
     res.renderPage('team', {
       title: 'Mitt lag',
+      aiEnabled: isEnabled(),
+      nextMatches,
       entry,
       gw,
       fromGw,
@@ -104,10 +108,10 @@ router.get('/', async (req, res, next) => {
       CHIPS,
       CHIP_LABELS,
       describeRec,
-      graph: rankGraph(history.current),
+      graph: rankGraph(history?.current ?? []),
       // «Topp X %» (v1.14.0): percentile_rank + overall_rank_percentage fra history.
-      rankTable: rankTable(history.current, events, bootstrap.total_players),
-      chips: history.chips,
+      rankTable: rankTable(history?.current ?? [], events, bootstrap.total_players),
+      chips: history?.chips ?? [],
       teamsById,
       POSITIONS_SHORT,
       formatPrice,

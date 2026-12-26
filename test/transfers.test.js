@@ -17,6 +17,7 @@ ai._setHooks({ load: () => null, save: () => {} }); // v1.13.0: AI-statistikken 
 
 // GW1–2 ferdige, GW3 pågår → maxGw 3.
 const bootstrap = {
+  season: '2026/27',
   events: [
     { id: 1, is_current: false, finished: true },
     { id: 2, is_current: false, finished: true },
@@ -67,10 +68,10 @@ const history = {
 const t = (element_out, element_in, event, time = `2026-0${event}-01T00:00:00Z`) =>
   ({ element_in, element_out, event, time });
 
-test('tom transferliste gir tom analyse (cost telles fra history uansett)', () => {
+test('tom bytteliste med bokført trekk har ukjent effekt og kjent trekk', () => {
   const a = buildTransferAnalysis({ transfers: [], history, bootstrap, liveByGw: new Map() });
   assert.equal(a.rows.length, 0);
-  assert.deepEqual(a.totals, { diff: 0, cost: 4, netto: -4, count: 0, skipped: 0 });
+  assert.deepEqual(a.totals, { diff: null, cost: 4, netto: null, count: 0, skipped: 0 });
 
   const b = buildTransferAnalysis({
     transfers: [],
@@ -125,16 +126,16 @@ test('gjenkjøp av ut-spilleren terminerer også vinduet', () => {
   assert.equal(a.rows[1].diff, -1);
 });
 
-test('kjøpt, solgt og kjøpt igjen gir uavhengige vinduer', () => {
+test('angret bytte før fristen bevarer det opprinnelige vinduet', () => {
   // r2: Watkins→Haaland. r3: Haaland→Salah, så Salah→Haaland (angret).
   const a = buildTransferAnalysis({
     transfers: [t(11, 10, 2), t(10, 12, 3), t(12, 10, 3, '2026-03-01T01:00:00Z')],
     history, bootstrap, liveByGw,
   });
-  assert.deepEqual(a.rows[0].window, { from: 2, to: 2 });
+  assert.deepEqual(a.rows[0].window, { from: 2, to: 3 });
   assert.equal(a.rows[1].played, false); // Salah inn og ut i samme runde
   assert.equal(a.rows[1].window, null);
-  assert.deepEqual(a.rows[2].window, { from: 3, to: 3 }); // Haaland igjen fra r3
+  assert.equal(a.rows[2].window, null); // Haaland står fortsatt i laget
 });
 
 test('samme spiller inn og ut i samme runde er angret — tomt vindu, straffen består', () => {
@@ -210,10 +211,11 @@ test('én spilt rad gir hverken beste eller verste', () => {
   assert.equal(a.worstIndex, null);
 });
 
-test('navn slås opp i bootstrap, ukjent id får plassholder og 0 poeng', () => {
+test('navn slås opp i bootstrap, ukjent id får plassholder og ukjent poengsum', () => {
   const a = buildTransferAnalysis({ transfers: [t(11, 99, 2)], history, bootstrap, liveByGw });
   assert.equal(a.rows[0].inn.name, 'Ukjent (99)');
-  assert.equal(a.rows[0].inn.points, 0);
+  assert.equal(a.rows[0].inn.points, null);
+  assert.equal(a.rows[0].diff, null);
   assert.equal(a.rows[0].ut.name, 'Watkins');
 });
 
@@ -228,7 +230,7 @@ test('records med manglende felt hoppes over, telles, og teller ikke i straffnev
 });
 
 test('transfer for framtidig runde er pending og teller ikke i diff', () => {
-  const a = buildTransferAnalysis({ transfers: [t(11, 10, 4)], history, bootstrap, liveByGw });
+  const a = buildTransferAnalysis({ transfers: [t(11, 10, 4)], history: { current: [], chips: [] }, bootstrap, liveByGw });
   assert.equal(a.rows[0].pending, true);
   assert.equal(a.rows[0].played, false);
   assert.equal(a.totals.diff, 0);
@@ -371,7 +373,7 @@ test('alternativer: ukjent kjøpspris eller pending bytte gir tom liste', () => 
 
 test('candidatePoints summerer vinduet og gir per-runde-liste', () => {
   const r = candidatePoints({ id: 15, from: 2, to: 3, liveByGw });
-  assert.deepEqual(r, { points: 11, perGw: [{ gw: 2, p: 7 }, { gw: 3, p: 4 }] });
+  assert.deepEqual(r, { points: 11, coverage: { observed: 2, expected: 2, missing: [] }, perGw: [{ gw: 2, p: 7 }, { gw: 3, p: 4 }] });
 });
 
 test('parseAltQuery: gyldige tall innenfor 1..maxGw, ellers ok false', () => {
@@ -428,8 +430,8 @@ describe('assembleTransferAnalysis', () => {
       [/entry\/42\/history\/$/, history],
       [/event\/2\/live\/$/, liveFor({ 10: 9, 11: 1 })],
       [/event\/3\/live\/$/, liveFor({ 10: 2, 11: 0 })],
-      [/entry\/42\/event\/3\/picks\/$/, { picks: [{ element: 10 }], entry_history: { bank: 15, value: 1003 } }],
-      [/entry\/42\/event\/1\/picks\/$/, { picks: [{ element: 11 }] }],
+      [/entry\/42\/event\/3\/picks\/$/, { picks: [{ element: 10, position: 1 }], entry_history: { bank: 15, value: 1003 } }],
+      [/entry\/42\/event\/1\/picks\/$/, { picks: [{ element: 11, position: 1 }] }],
     ];
     globalThis.fetch = async (url) => {
       const hit = routes.find(([re]) => re.test(String(url)));
@@ -441,7 +443,7 @@ describe('assembleTransferAnalysis', () => {
     const page = await assembleTransfersPage({ teamId: 42 });
 
     assert.equal(page.analysis.totals.count, 1);
-    assert.equal(page.priceReport.holdings[0].sellPrice, 142); // 140 + floor(5/2)
+    assert.equal(page.priceReport.holdings[0].sellPrice, null, 'ufullstendig tropp gir ingen sikre salgssummer');
     assert.equal(page.priceReport.bank, 15);
     assert.ok(!calls.some((u) => /element-summary/.test(u)), 'aldri element-summary');
   });
@@ -486,9 +488,10 @@ describe('assembleTransferAnalysis', () => {
 
   test('generateTransferComment: genererer fra analysen og cacher på nøkkelen', async () => {
     const aiCalls = [];
-    ai._setClient({ messages: { create: async (args) => { aiCalls.push(args); return { model: 'fake', usage: {}, content: [{ type: 'text', text: '**Godt** bytte.' }] }; } } });
+    ai._setClient({ messages: { create: async (args) => { aiCalls.push(args); return { model: 'fake', usage: {}, content: [{ type: 'text', text: '[1]' }] }; } } });
     const routes = [
-      [/bootstrap-static\/$/, bootstrap],
+      [/bootstrap-static\/$/, { ...bootstrap,
+        events: bootstrap.events.map(e => ({ ...e, finished: true, data_checked: true })) }],
       [/entry\/42\/transfers\/$/, [{ ...t(11, 10, 2), element_in_cost: 140, element_out_cost: 88 }]],
       [/entry\/42\/history\/$/, history],
       [/event\/2\/live\/$/, liveFor({ 10: 9, 11: 1 })],
@@ -501,8 +504,8 @@ describe('assembleTransferAnalysis', () => {
     };
     try {
       const result = await generateTransferComment({ teamId: 42 });
-      assert.equal(result.text, '**Godt** bytte.');
-      assert.equal(ai.getCached(transferCommentCacheKey(42))?.text, '**Godt** bytte.');
+      assert.match(result.text, /Haaland.*Watkins.*10 råpoeng/);
+      assert.equal(ai.getCached(transferCommentCacheKey(42))?.text, '[1]');
       assert.equal(aiCalls.length, 1);
       assert.match(aiCalls[0].messages[0].content, /Watkins ut, Haaland inn/);
     } finally {

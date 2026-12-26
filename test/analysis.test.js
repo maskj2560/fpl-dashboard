@@ -181,6 +181,13 @@ test('fdrMatrix håndterer dobbel gameweek (to kamper i én celle)', () => {
   assert.equal(arsenal.cells[0].length, 2);
 });
 
+test('fdrMatrix viser bare runder i publisert rundeoversikt', () => {
+  const events = [3,4,5].map(id => ({ id }));
+  const matrix = fdrMatrix([{ id: 1 }], [], 3, 5, events);
+  assert.deepEqual(matrix.gameweeks, [3,4,5]);
+  assert.equal(matrix.rows[0].cells.length, 3);
+});
+
 test('fdrMatrix stopper på GW 38', () => {
   const teams = [{ id: 1, name: 'Arsenal', short_name: 'ARS' }];
   const matrix = fdrMatrix(teams, [], 36, 5);
@@ -238,8 +245,7 @@ test('captainSuggestions rangerer på form x fixture-lettehet x spilletid', () =
   const top = captainSuggestions(squad, fixtures, 3, 3);
   assert.equal(top[0].player.id, 1, 'lett kamp vinner ved lik form');
   assert.equal(top[1].player.id, 2);
-  assert.equal(top.length, 3);
-  assert.equal(top[2].score, 0, 'skadet spiller får score 0');
+  assert.equal(top.length, 2, 'ingen anbefaling ved 0 % sjanse for spilletid');
   assert.ok(top.every((t) => t.player.element_type !== 1), 'keeper foreslas ikke');
   assert.ok(top[0].reasons.length >= 2, 'begrunnelse folger med');
 });
@@ -263,7 +269,7 @@ test('transferOutCandidates flagger skade, lav form og toff fixture-run', () => 
 });
 
 test('transferInCandidates: samme posisjon, innenfor budsjett, ikke i troppen', () => {
-  const fixtures = [];
+  const fixtures = [{ event: 3, team_h: 1, team_a: 2, team_h_difficulty: 3, team_a_difficulty: 2 }];
   const out = player({ id: 1, element_type: 3, now_cost: 80 });
   const elements = [
     out,
@@ -274,7 +280,7 @@ test('transferInCandidates: samme posisjon, innenfor budsjett, ikke i troppen', 
     player({ id: 6, element_type: 3, now_cost: 70, form: '6.0', total_points: 55, minutes: 900 }), // i troppen
     player({ id: 7, element_type: 3, now_cost: 75, form: '6.5', total_points: 50, minutes: 0 }),   // aldri spilt
   ];
-  const inn = transferInCandidates(out, elements, new Set([1, 6]), 10, fixtures, 3, 3);
+  const inn = transferInCandidates(out, elements, new Set([1, 6]), 10, fixtures, 3, 3, 80);
   const ids = inn.map((c) => c.player.id);
   assert.ok(ids.includes(2) && ids.includes(5));
   assert.ok(!ids.includes(3) && !ids.includes(4) && !ids.includes(6) && !ids.includes(7) && !ids.includes(1));
@@ -496,15 +502,14 @@ test('resolvePicks tåler tom eller manglende pick-liste', () => {
 
 // ---- P1-11: tvilsom spiller uten publisert prosent -------------------------
 
-test('playProbability gir 0,75 for status d uten publisert prosent', () => {
-  assert.equal(playProbability(player({ status: 'd', chance_of_playing_next_round: null })), 0.75);
+test('playProbability gir ukjent for status d uten publisert prosent', () => {
+  assert.equal(playProbability(player({ status: 'd', chance_of_playing_next_round: null })), null);
 });
 
-test('captainSuggestions merker tvilsom spiller uten prosent som redusert spilletid', () => {
+test('captainSuggestions utelater tvilsom spiller uten oppgitt prosent', () => {
   const squad = [player({ id: 1, element_type: 3, team: 1, form: '8.0', status: 'd', chance_of_playing_next_round: null })];
   const [top] = captainSuggestions(squad, [{ event: 5, team_h: 1, team_a: 2, team_h_difficulty: 2, team_a_difficulty: 4 }], 5);
-  assert.ok(top.reasons.includes('Spilletid 75 %'), top.reasons.join(' | '));
-  assert.equal(top.probability, 0.75);
+  assert.equal(top, undefined);
 });
 
 // ---- P1-13: oversettelses-drift skal varsles også i prod -------------------
@@ -655,8 +660,7 @@ test('ep_next-fallback vekter fixture-lettehet og spilletid som vanlig', () => {
   const top = captainSuggestions(squad, fixtures, 2, 3);
   assert.equal(top[0].player.id, 1, 'lett kamp vinner ved lik ep_next');
   assert.equal(top[1].player.id, 2);
-  assert.equal(top[2].player.id, 3);
-  assert.equal(top[2].score, 0, 'skadet spiller får score 0 også i fallback');
+  assert.equal(top.length, 2, 'ingen skadet spiller ved bytte til ep_next');
 });
 
 test('captainSuggestions returnerer tom liste når verken form eller ep_next finnes', () => {

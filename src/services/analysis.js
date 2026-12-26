@@ -1,3 +1,4 @@
+import { checked, decimal, RULES, uniqueFixtures } from './season.js';
 // Ren forretningslogikk: tar FPL-data inn, returnerer resultater.
 // Ingen nettverkskall, ingen sideeffekter — full testdekning i test/.
 
@@ -29,35 +30,56 @@ export const STATUS_LABELS = Object.freeze({
   n: 'Utilgjengelig',
 });
 
+// FPLs status og sjanse for spill er separate felt. Behold koden i kildedata,
+// men ikke la «a» skjule lav sjanse eller fritekst avgjøre en motsetning.
+export function availability(player) {
+  const { status, chance_of_playing_next_round: raw } = player;
+  const n = decimal(raw);
+  const chance = n != null && n >= 0 && n <= 100 ? n : null;
+  const known = typeof status === 'string' && Object.hasOwn(STATUS_LABELS, status);
+  const out = known && status !== 'a' && status !== 'd';
+  const conflict = out && chance === 100;
+  const uncertain = status === 'a' && raw != null && (chance == null || chance < 100);
+  const code = !known ? 'unknown' : conflict || uncertain ? 'd' : status;
+  const label = conflict ? 'Uavklart' : STATUS_LABELS[code] ?? 'Ukjent status';
+  const detail = conflict ? 'Motstridende opplysninger fra FPL — ' + STATUS_LABELS[status].toLowerCase() + ', men 100 % sjanse for spill'
+    : chance != null && code !== 'a' ? label + ' — ' + chance + ' % sjanse for spilletid'
+    : code === 'd' ? label + ' — sjanse for spilletid ikke oppgitt' : label;
+  const probability = !known || conflict ? null : out ? 0 : chance != null ? chance / 100 : code === 'a' ? 1 : null;
+  return { code, label, detail, chance, probability, conflict, out: out && !conflict };
+}
+
 /** Oppslag id → objekt. Brukes på alle bootstrap-listene. */
 export function byId(list) {
   return new Map(list.map((x) => [x.id, x]));
 }
 
 export function nextEvent(events) {
-  return events.find((e) => e.is_next) ?? null;
+  const choices = events.filter(e => e.is_next === true);
+  return choices.length === 1 ? choices[0] : null;
 }
 
 /**
  * Runden vi henter lagdata for: den aktive når den finnes, ellers runden før
  * neste (før sesongstart er neste 1 → 0). Ingen aktiv og ingen neste runde
- * (etter sesongslutt) gir også 0. 0 betyr «ingen runde å hente picks for» —
+ * (etter sesongslutt) gir siste kontrollerte runde. 0 betyr «ingen runde å hente picks for» —
  * kallstedene gater på `gw >= 1`.
  */
 export function resolvedGw(events) {
   const current = currentEvent(events);
   if (current) return current.id;
   const upcoming = nextEvent(events);
-  return upcoming ? upcoming.id - 1 : 0;
+  return upcoming ? upcoming.id - 1 : Math.max(0, ...events.filter(checked).map(e => e.id));
 }
 
 export function currentEvent(events) {
-  return events.find((e) => e.is_current) ?? null;
+  const choices = events.filter(e => e.is_current === true);
+  return choices.length === 1 ? choices[0] : null;
 }
 
 /** Pris i tideler → «5.5» (£m). */
 export function formatPrice(nowCost) {
-  return (nowCost / 10).toFixed(1);
+  return Number.isInteger(nowCost) ? (nowCost / 10).toFixed(1) : '–';
 }
 
 /**
@@ -93,14 +115,17 @@ function ownership(p) {
  * Spillere med skade-/suspensjonsnytt eller redusert sjanse for spilletid,
  * sortert på eierandel (mest eide først) — «ukens flagg».
  */
-export function flaggedPlayers(elements, limit = 10) {
+export function flaggedPlayers(elements, limit = 10, season = null) {
+  // Ikke la en gammel melding alene gi nytt skadevarsel. Når dato eller sesong
+  // mangler kan vi ikke avskrive meldingen. Statusfeltet vurderes uavhengig.
+  const firstYear = Number(season?.slice(0, 4));
   return elements
-    .filter(
-      (p) =>
-        p.status !== 'a' ||
-        (p.news && p.news.trim() !== '') ||
-        (p.chance_of_playing_next_round != null && p.chance_of_playing_next_round < 100),
-    )
+    .map(p => {
+      const state = availability(p);
+      const prior = p.news_added && new Date(p.news_added).getUTCFullYear() < firstYear;
+      return { ...p, state, news: state.conflict || prior ? '' : p.news };
+    })
+    .filter(p => p.state.code !== 'a' || p.news?.trim())
     .sort((a, b) => ownership(b) - ownership(a))
     .slice(0, limit);
 }
@@ -112,8 +137,8 @@ export function flaggedPlayers(elements, limit = 10) {
 
 export function topForm(elements, limit = 10) {
   const ranked = elements
-    .filter((p) => p.minutes > 0 && parseFloat(p.form) > 0)
-    .sort((a, b) => parseFloat(b.form) - parseFloat(a.form));
+    .filter((p) => p.minutes > 0 && decimal(p.form) > 0)
+    .sort((a, b) => decimal(b.form) - decimal(a.form));
   return ranked.slice(0, limit);
 }
 
@@ -168,10 +193,10 @@ export function mostTransferredOut(elements, limit = 10) {
  * { opponent, home, difficulty }. Rader sortert på snitt-difficulty,
  * lettest fixtures først.
  */
-export function fdrMatrix(teams, fixtures, fromGw, count = 5) {
+export function fdrMatrix(teams, fixtures, fromGw, count = 5, events = null) {
   const gameweeks = [];
-  for (let gw = fromGw; gw <= Math.min(fromGw + count - 1, 38); gw++) {
-    gameweeks.push(gw);
+  for (let gw = fromGw; gw <= Math.min(fromGw + count - 1, RULES.rounds); gw++) {
+    if (!events || events.some(e => e.id === gw)) gameweeks.push(gw);
   }
 
   const perTeam = fixtureGrid(teams, fixtures, gameweeks[0], gameweeks[gameweeks.length - 1]);
@@ -179,7 +204,7 @@ export function fdrMatrix(teams, fixtures, fromGw, count = 5) {
   const rows = teams.map((team) => {
     const cells = gameweeks.map((gw) => perTeam.get(team.id).get(gw) ?? []);
     const difficulties = cells.flat().map((c) => c.difficulty);
-    const avgDifficulty = difficulties.length
+    const avgDifficulty = difficulties.length && difficulties.every(validFdr)
       ? difficulties.reduce((sum, d) => sum + d, 0) / difficulties.length
       : null;
     return { team, cells, avgDifficulty };
@@ -200,7 +225,7 @@ export function fixtureGrid(teams, fixtures, fromGw, toGw) {
   const teamsById = new Map(teams.map((t) => [t.id, t]));
   const perTeam = new Map(teams.map((t) => [t.id, new Map()]));
 
-  for (const f of fixtures) {
+  for (const f of uniqueFixtures(fixtures)) {
     if (f.event == null || f.event < fromGw || f.event > toGw) continue;
     const home = teamsById.get(f.team_h);
     const away = teamsById.get(f.team_a);
@@ -209,12 +234,12 @@ export function fixtureGrid(teams, fixtures, fromGw, toGw) {
     addFixture(perTeam, f.team_h, f.event, {
       opponent: away.short_name,
       home: true,
-      difficulty: f.team_h_difficulty,
+      difficulty: validFdr(f.team_h_difficulty) ? f.team_h_difficulty : null,
     });
     addFixture(perTeam, f.team_a, f.event, {
       opponent: home.short_name,
       home: false,
-      difficulty: f.team_a_difficulty,
+      difficulty: validFdr(f.team_a_difficulty) ? f.team_a_difficulty : null,
     });
   }
   return perTeam;
@@ -228,14 +253,17 @@ function addFixture(perTeam, teamId, gw, entry) {
 
 /** Snitt-FDR for et lags kamper i [fromGw, fromGw+count). null hvis ingen kamper. */
 export function averageFdr(fixtures, teamId, fromGw, count = 3) {
-  const diffs = [];
-  for (const f of fixtures) {
-    if (f.event == null || f.event < fromGw || f.event >= fromGw + count) continue;
-    if (f.team_h === teamId) diffs.push(f.team_h_difficulty);
-    else if (f.team_a === teamId) diffs.push(f.team_a_difficulty);
+  return teamFdrMap(fixtures, fromGw, count).get(teamId) ?? null;
+}
+
+const validFdr = (v) => Number.isInteger(v) && v >= 1 && v <= 5;
+function matchCounts(fixtures, fromGw, count) {
+  const totals = new Map();
+  for (const f of uniqueFixtures(fixtures)) {
+    if (!Number.isInteger(f.event) || f.event < fromGw || f.event >= fromGw + count) continue;
+    for (const team of [f.team_h, f.team_a]) totals.set(team, (totals.get(team) ?? 0) + 1);
   }
-  if (diffs.length === 0) return null;
-  return diffs.reduce((s, d) => s + d, 0) / diffs.length;
+  return totals;
 }
 
 /**
@@ -246,18 +274,19 @@ export function averageFdr(fixtures, teamId, fromGw, count = 3) {
  */
 export function teamFdrMap(fixtures, fromGw, count = 3) {
   const sums = new Map(); // teamId -> [sum, antall]
+  if (!Number.isInteger(fromGw) || fromGw < 1) return sums;
   const add = (teamId, difficulty) => {
     const entry = sums.get(teamId) ?? [0, 0];
-    entry[0] += difficulty;
+    entry[0] += validFdr(difficulty) ? difficulty : NaN;
     entry[1] += 1;
     sums.set(teamId, entry);
   };
-  for (const f of fixtures) {
+  for (const f of uniqueFixtures(fixtures)) {
     if (f.event == null || f.event < fromGw || f.event >= fromGw + count) continue;
     add(f.team_h, f.team_h_difficulty);
     add(f.team_a, f.team_a_difficulty);
   }
-  return new Map([...sums].map(([teamId, [sum, n]]) => [teamId, sum / n]));
+  return new Map([...sums].filter(([, [sum]]) => Number.isFinite(sum)).map(([teamId, [sum, n]]) => [teamId, sum / n]));
 }
 
 /**
@@ -273,7 +302,7 @@ export function nextOpponents(fixtures, fromGw) {
     if (list) list.push(entry);
     else byTeam.set(teamId, [entry]);
   };
-  for (const f of fixtures) {
+  for (const f of uniqueFixtures(fixtures)) {
     if (f.event !== fromGw) continue;
     add(f.team_h, { opponent: f.team_a, home: true, difficulty: f.team_h_difficulty });
     add(f.team_a, { opponent: f.team_h, home: false, difficulty: f.team_a_difficulty });
@@ -283,12 +312,7 @@ export function nextOpponents(fixtures, fromGw) {
 
 /** Sannsynlighet (0–1) for at spilleren får spilletid neste runde. */
 export function playProbability(p) {
-  if (p.chance_of_playing_next_round != null) return p.chance_of_playing_next_round / 100;
-  // FPL flagger ofte 'd' (tvilsom) før prosenten publiseres. 0,75 er FPL-ens
-  // egen konvensjon for «doubtful» — uten den scorer spilleren som sikker
-  // starter, både i kapteinsforslag og i innkjøpsfilteret (≥ 0,75).
-  if (p.status === 'd') return 0.75;
-  return p.status === 'a' ? 1 : 0;
+  return availability(p).probability;
 }
 
 /**
@@ -303,51 +327,29 @@ export function playProbability(p) {
  */
 export function captainSuggestions(squad, fixtures, fromGw, limit = 3) {
   const fdrByTeam = teamFdrMap(fixtures, fromGw, 1);
-  const candidates = squad
-    .filter((p) => p.element_type !== 1)
-    .map((p) => {
-      const avgFdr = fdrByTeam.get(p.team) ?? null;
-      return {
-        player: p,
-        avgFdr,
-        ease: 6 - (avgFdr ?? 3.5),
-        probability: playProbability(p),
-      };
-    });
-
-  const scoreAll = (criterion) =>
-    candidates.map((c) => {
-      const value =
-        criterion === 'form' ? parseFloat(c.player.form) || 0 : parseFloat(c.player.ep_next) || 0;
-      const label =
-        criterion === 'form'
-          ? `Form ${c.player.form}`
-          : `Forventet poeng (FPL) ${value.toFixed(1)}`;
-      return {
-        player: c.player,
-        score: value * c.ease * c.probability,
-        avgFdr: c.avgFdr,
-        probability: c.probability,
-        criterion,
-        reasons: [
-          label,
-          c.avgFdr == null ? 'Ingen kamp funnet' : `FDR ${c.avgFdr.toFixed(1)} neste kamp`,
-          c.probability < 1
-            ? `Spilletid ${(c.probability * 100).toFixed(0)} %`
-            : 'Full spilletid ventet',
-        ],
-      };
-    });
-
-  // Garden sjekkes over ALLE kandidater før slice, ellers ville en tilfeldig
-  // topp 3 med score 0 skjult at datagrunnlaget mangler.
-  let scored = scoreAll('form');
-  if (scored.every((s) => s.score === 0)) {
-    scored = scoreAll('ep_next');
-    if (scored.every((s) => s.score === 0)) return [];
-  }
-
-  return scored.sort((a, b) => b.score - a.score).slice(0, limit);
+  const counts = matchCounts(fixtures, fromGw, 1);
+  const candidates = squad.filter(p => p.element_type !== 1 && fdrByTeam.has(p.team)
+    && playProbability(p) > 0 && !p.scout_risks?.some(r => r.property === 'loan_ineligible' && r.gameweek === fromGw));
+  const criterion = candidates.some(p => decimal(p.form) > 0) ? 'form' : 'ep_next';
+  const ranked = candidates.filter(p => decimal(p[criterion]) > 0).map(player => {
+    const avgFdr = fdrByTeam.get(player.team);
+    const probability = playProbability(player);
+    const matchCount = counts.get(player.team);
+    const value = decimal(player[criterion]);
+    return {
+      player, avgFdr, matchCount, criterion, probability,
+      score: value * (6 - avgFdr) * probability,
+      reasons: [
+        criterion === 'form' ? 'Form ' + player.form : 'Forventet poeng (FPL) ' + value.toFixed(1),
+        'FDR ' + avgFdr.toFixed(1) + ' over ' + matchCount + (matchCount === 1 ? ' kamp' : ' kamper'),
+        player.chance_of_playing_next_round == null ? 'Tilgjengelig, spilletid ikke oppgitt'
+          : 'Sjanse for spilletid ' + Math.round(probability * 100) + ' %',
+      ],
+    };
+  }).sort((a,b) => b.score - a.score || a.player.id - b.player.id);
+  return ranked.slice(0, limit).map((item, i) => ({
+    ...item, tied: item.score === ranked[i-1]?.score || item.score === ranked[i+1]?.score,
+  }));
 }
 
 /** Spillere i troppen som bør vurderes solgt, med begrunnelser. */
@@ -355,12 +357,12 @@ export function transferOutCandidates(squad, fixtures, fromGw) {
   return squad
     .map((p) => {
       const reasons = [];
-      const probability = playProbability(p);
-      if (p.status !== 'a' || probability < 0.75) {
-        reasons.push(p.news?.trim() ? `Skadet/usikker: ${p.news}` : 'Skadet/usikker eller lav spilletidssjanse');
+      const state = availability(p);
+      if (state.out || (state.code === 'd' && !state.conflict && (p.status === 'd' || state.chance != null))) {
+        reasons.push(state.detail);
       }
-      const form = parseFloat(p.form) || 0;
-      if (form < 2.5 && p.minutes > 0) reasons.push(`Lav form (${p.form})`);
+      const form = decimal(p.form);
+      if (form != null && form < 2.5 && p.minutes > 0) reasons.push(`Lav form (${p.form})`);
       const avgFdr = averageFdr(fixtures, p.team, fromGw, 3);
       if (avgFdr != null && avgFdr >= 4) reasons.push(`Tøff fixture-run (snitt-FDR ${avgFdr.toFixed(1)} neste 3)`);
       return { player: p, reasons };
@@ -372,24 +374,32 @@ export function transferOutCandidates(squad, fixtures, fromGw) {
  * Beste erstattere: samme posisjon, ikke i troppen, pris ≤ utgående + bank,
  * ventet spilletid, har spilt. Score = form × fixture-lettehet + poeng per pris.
  */
-export function transferInCandidates(outPlayer, elements, squadIds, bankTenths, fixtures, fromGw, limit = 3) {
-  const budget = outPlayer.now_cost + bankTenths;
+export function transferInCandidates(outPlayer, elements, squadIds, bankTenths, fixtures, fromGw, limit = 3, sale = null, teamsById = null) {
+  const budget = Number.isInteger(sale) && Number.isInteger(bankTenths) ? sale + bankTenths : null;
   const fdrByTeam = teamFdrMap(fixtures, fromGw, 3);
-  return elements
-    .filter(
-      (p) =>
-        p.element_type === outPlayer.element_type &&
-        !squadIds.has(p.id) &&
-        p.now_cost <= budget &&
-        p.minutes > 0 &&
-        playProbability(p) >= 0.75,
-    )
-    .map((p) => {
-      const ease = 6 - (fdrByTeam.get(p.team) ?? 3.5);
-      const score = (parseFloat(p.form) || 0) * ease + (p.total_points / p.now_cost) * 2;
-      return { player: p, score };
-    })
-    .sort((a, b) => b.score - a.score)
+  const counts = matchCounts(fixtures, fromGw, 3);
+  const nextCounts = matchCounts(fixtures, fromGw, 1);
+  const owners = elements.filter(p => squadIds.has(p.id) && p.id !== outPlayer.id);
+  const clubs = new Map();
+  for (const p of owners) {
+    if (Number.isInteger(p.team)) clubs.set(p.team, (clubs.get(p.team) ?? 0) + 1);
+  }
+  if ([...clubs.values()].some(n => n > RULES.clubLimit)) return [];
+  const known = p => teamsById ? teamsById.has(p.team) : Number.isInteger(p.team);
+  const unknownClub = !known(outPlayer) || !owners.every(known) || owners.length !== squadIds.size - 1;
+  return elements.filter(p =>
+    p.element_type === outPlayer.element_type && !squadIds.has(p.id) && known(p) &&
+    Number.isInteger(p.now_cost) && p.now_cost > 0 && (budget == null || p.now_cost <= budget) &&
+    (clubs.get(p.team) ?? 0) < RULES.clubLimit && availability(p).code === 'a' &&
+    p.minutes > 0 && nextCounts.has(p.team) && decimal(p.form) != null &&
+    Number.isFinite(p.total_points) && fdrByTeam.has(p.team) &&
+    !p.scout_risks?.some(r => r.property === 'loan_ineligible' && r.gameweek === fromGw))
+    .map(player => ({
+      player, budget, conditional: budget == null || unknownClub, matchCount: counts.get(player.team),
+      nextMatchCount: nextCounts.get(player.team),
+      score: decimal(player.form) * (6 - fdrByTeam.get(player.team)) + (player.total_points / player.now_cost) * 2,
+    }))
+    .sort((a, b) => b.score - a.score || a.player.id - b.player.id)
     .slice(0, limit);
 }
 
@@ -428,25 +438,31 @@ export function rankTable(historyCurrent, events = [], totalPlayers) {
 
 /** SVG-polyline for overall rank per GW. Lavere rank = bedre = høyere i grafen. */
 export function rankGraph(historyCurrent, width = 600, height = 140) {
-  const ranks = historyCurrent.filter((h) => h.overall_rank != null);
+  const ranks = historyCurrent.filter(h => Number.isFinite(h.overall_rank)).sort((a,b) => a.event - b.event);
   if (ranks.length === 0) return null;
   const values = ranks.map((h) => h.overall_rank);
   const min = Math.min(...values);
   const max = Math.max(...values);
   const span = max - min;
-  const stepX = ranks.length > 1 ? width / (ranks.length - 1) : 0;
+  const steps = ranks.at(-1).event - ranks[0].event;
+  const stepX = steps > 0 ? width / steps : 0;
+  const sections = [];
   const points = ranks
     .map((h, i) => {
-      const x = Math.round(i * stepX);
+      const x = Math.round((h.event - ranks[0].event) * stepX);
+      if (!i || ranks[i-1].event + 1 !== h.event) sections.push([]);
       // Uten spredning (én GW, eller lik rank hele veien) tegnes linjen midt i feltet.
       const y = span === 0 ? Math.round(height / 2) : Math.round(((h.overall_rank - min) / span) * height);
-      return `${x},${y}`;
+      const pair = x + ',' + y;
+      sections.at(-1).push(pair);
+      return pair;
     })
     .join(' ');
   // Lukket polygon for arealfyll under linjen. Ett punkt gir ingen flate.
-  const area = ranks.length > 1 ? `${points} ${width},${height} 0,${height}` : null;
+  const area = ranks.length > 1 && sections.length === 1 ? `${points} ${width},${height} 0,${height}` : null;
   return {
     points,
+    segments: sections.map(section => section.join(' ')),
     area,
     min,
     max,
@@ -475,8 +491,8 @@ export function hasConfirmedBonus(fixture) {
 /**
  * Bonusen FPL selv har publisert for kampen, som Map<element, poeng>. FPL
  * publiserer den provisorisk mens kampen pågår og låser den ved
- * rundeprosesseringen — i begge tilfeller ligger poengene allerede i
- * spillerens total_points. Tom map når kampen ikke har bonus-statistikk.
+ * rundeprosesseringen. Live-svaret kan oppdateres før eller etter dette.
+ * Tom map når kampen ikke har bonus-statistikk.
  */
 export function publishedBonus(fixture) {
   const result = new Map();

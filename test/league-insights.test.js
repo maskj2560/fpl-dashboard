@@ -16,6 +16,14 @@ import {
 
 // ---- fixtures ------------------------------------------------------------
 
+const fullLineup = captain => Array.from({ length: 15 }, (_,i) => ({
+  element: 101 + i, position: i + 1, is_captain: captain === 101 + i,
+  is_vice_captain: i === 2, multiplier: captain === 101 + i ? 2 : i < 11 ? 1 : 0,
+}));
+const fullLive = () => fullLineup(101).map(({ element }) => ({
+  id: element, stats: { total_points: element === 101 ? 12 : element === 102 ? 8 : 0 },
+}));
+
 function manager(entry, entryName, playerName, extra = {}) {
   return {
     entry,
@@ -418,6 +426,7 @@ test('manager uten picks i en runde hoppes over og rounds teller riktig', () => 
   const rival = table.rows.find((r) => r.entry === 20);
   assert.equal(rival.sum.points, 5);
   assert.equal(rival.sum.rounds, 1);
+  assert.deepEqual(rival.missingGws, [2]);
   assert.equal(rival.last, null, 'uten picks i siste runde er last null');
 });
 
@@ -535,12 +544,7 @@ describe('assembleLeagueInsights', () => {
   }
 
   const historyFor = () => ({ current: [{ event: 1, total_points: 50 }] });
-  const picksFor = (cap) => ({
-    picks: [
-      { element: 101, position: 1, is_captain: cap === 101, is_vice_captain: false, multiplier: cap === 101 ? 2 : 1 },
-      { element: 102, position: 2, is_captain: cap === 102, is_vice_captain: false, multiplier: cap === 102 ? 2 : 1 },
-    ],
-  });
+  const picksFor = (cap) => ({ picks: fullLineup(cap) });
 
   test('assembleLeagueInsights bygger alle tre seksjoner fra mocket API', async () => {
     const events = [
@@ -549,11 +553,12 @@ describe('assembleLeagueInsights', () => {
     ];
     serve([
       [/bootstrap-static\/$/, bootstrapOf(events)],
+      [/event\/2\/live\/$/, { elements: [{ id: 101, stats: { total_points: 6 } }] }],
       [/leagues-classic\/99\/standings\//, standingsOf([row(77, 1, 80, 40), row(42, 2, 70, 35)])],
       [/entry\/\d+\/history\/$/, historyFor],
       [/entry\/42\/event\/\d+\/picks\/$/, picksFor(101)],
       [/entry\/77\/event\/\d+\/picks\/$/, picksFor(102)],
-      [/event\/1\/live\/$/, { elements: [{ id: 101, stats: { total_points: 12 } }, { id: 102, stats: { total_points: 8 } }] }],
+      [/event\/1\/live\/$/, { elements: fullLive() }],
     ]);
 
     const insights = await assembleLeagueInsights({ leagueId: 99, teamId: 42 });
@@ -576,6 +581,7 @@ describe('assembleLeagueInsights', () => {
     });
     serve([
       [/bootstrap-static\/$/, bootstrapOf(events)],
+      [/event\/2\/live\/$/, { elements: [{ id: 101, stats: { total_points: 6 } }] }],
       [/leagues-classic\/99\/standings\//, standingsOf(rows)],
       [/entry\/\d+\/history\/$/, longHistory],
       [/entry\/\d+\/event\/\d+\/picks\/$/, picksFor(101)],
@@ -597,6 +603,7 @@ describe('assembleLeagueInsights', () => {
     ];
     serve([
       [/bootstrap-static\/$/, bootstrapOf(events)],
+      [/event\/2\/live\/$/, { elements: [{ id: 101, stats: { total_points: 6 } }] }],
       [/leagues-classic\/99\/standings\//, standingsOf([row(77, 1, 80), row(42, 2, 70)])],
       [/entry\/\d+\/history\/$/, historyFor],
       [/entry\/\d+\/event\/2\/picks\/$/, { __status: 500 }],
@@ -618,6 +625,7 @@ describe('assembleLeagueInsights', () => {
     ];
     serve([
       [/bootstrap-static\/$/, bootstrapOf(events)],
+      [/event\/2\/live\/$/, { elements: [{ id: 101, stats: { total_points: 6 } }] }],
       [/leagues-classic\/99\/standings\//, standingsOf([row(77, 1, 80), row(42, 2, 70), row(55, 3, 60)])],
       [/entry\/\d+\/history\/$/, historyFor],
       [/entry\/\d+\/event\/\d+\/picks\/$/, picksFor(101)],
@@ -871,8 +879,9 @@ describe('assembleLeagueReportData', () => {
           { entry: 77, entry_name: 'Rival FC', player_name: 'Rival R.', rank: 2, last_rank: 1, event_total: 20, total: 70 },
         ] },
       }],
-      [/event\/1\/live\/$/, { elements: [{ id: 101, stats: { total_points: 12 } }] }],
-      [/entry\/\d+\/event\/1\/picks\/$/, { picks: [{ element: 101, position: 1, is_captain: true, is_vice_captain: false, multiplier: 2 }] }],
+      [/event\/1\/live\/$/, { elements: fullLive() }],
+      [/entry\/42\/event\/1\/picks\/$/, { entry_history: { event: 1, points: 35 }, picks: fullLineup(101) }],
+      [/entry\/77\/event\/1\/picks\/$/, { entry_history: { event: 1, points: 15 }, picks: fullLineup(101) }],
     ];
     globalThis.fetch = async (url) => {
       const u = String(url);
@@ -889,6 +898,7 @@ describe('assembleLeagueReportData', () => {
     });
 
     assert.equal(data.winner.entryName, 'Mitt lag');
+    assert.equal(data.winner.eventTotal, 35, 'poeng for R1 må komme fra historikk når tabellen viser R2');
     assert.equal(data.mine.captain.name, 'Haaland');
     assert.ok(!calls.some((u) => /event\/2\/picks\//.test(u)), 'aldri picks for andre runder');
     assert.equal(calls.filter((u) => /event\/1\/picks\//.test(u)).length, 2);

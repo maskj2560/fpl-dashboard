@@ -1,0 +1,7 @@
+<% if (locals.roundContext?.deadline && roundContext.nextGw) { %>
+  <p class="source-warning round-expiry" role="alert" hidden data-valid-until="<%= roundContext.deadline %>">
+    Fristen for runde <%= roundContext.nextGw %> er passert. Rådene er utløpt.
+    <% if (locals.sourceRound) { %>Laget bygger på runde <%= sourceRound %>.<% } %>
+    <a href="<%= path %>"<% if (path === '/overganger') { %> target="_blank" rel="noopener"<% } %>>Oppdater rundestatus<%= path === '/overganger' ? ' i ny fane' : '' %></a>
+  </p>
+<% } %>

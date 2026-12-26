@@ -166,10 +166,12 @@ tellingen på null ved hver deploy — appen krasjer aldri av det.
 
 Fra v1.15.0 ligger også `ai-cache.json` der: de genererte AI-tekstene (brief,
 nyheter, overgangskommentar, rådgiver, ligarapport) med tidsstempel, merket
-med appens versjon. Med volum koster en redeploy av **samme** versjon 0
-AI-kall — oppstartstikket finner ferske tekster og loggen sier «AI-cache
-lastet fra disk: N tekster». Ny versjon, manglende volum eller tekster eldre
-enn 7 døgn gir de tre kallene som før. Uten volum krasjer appen aldri av det.
+med appens versjon. Gjenbruk avhenger også av alder og samsvar med grunnlaget.
+Mål eventuelle nye kall via `aiStats` etter en godkjent omstart.
+
+Planer i `scenarios.json` tilhører lag og sesong. Eldre planer uten identitet
+telles separat og blir ikke automatisk migrert eller tatt med i regnskapet.
+Se [datagrunnlaget](docs/DATAGRUNNLAG.md).
 
 Oppsett i Coolify (én gang): **Storages → Add → destination path**
 `/app/data`. Satt opp 26. aug 2026 — navngitt volum
@@ -251,18 +253,16 @@ ikonene i `public/img/` og service workeren i `src/pwa/sw.js` (servert på
   bump serverer Cloudflare de gamle ikonene som `immutable`). Oppdater også
   `?v=` i `manifest.webmanifest` for hånd (testen i `test/pwa.test.js`
   krever at filene finnes).
-- **Service workeren trenger ingen manuell purge.** `app.js` registrerer
-  `/sw.js?v=<asset-hash>` med `updateViaCache: 'none'`; ny hash per deploy
-  gir ny registrering, ny cache `fpl-<hash>` og opprydding av de gamle.
-  Cloudflare kan cache `/sw.js` (origin sier `no-store` — respekteres),
-  men selv om den ikke gjorde det, endrer `?v=` seg per deploy.
-- **SW-en cacher aldri HTML** (utenom `/offline`), `/api/*`,
-  `/kalender.ics` eller `/health` — CSP-noncen per forespørsel og
-  live-pollingen er dermed upåvirket. Kun `?v=`-assets er cache-først.
+- **Service worker.** Hashen i `/sw.js?v=<asset-hash>` kommer fra CSS og klient-JS.
+  En ren dokumentendring gir samme hash. Ved aktivering fjernes eldre
+  `fpl-`-lagre. Se [lokal oppgraderingsprøve](scripts/preview/PWA.md).
+- Installasjonen krever `/offline`, stilark, klientskript og font. Bare kjente
+  versjonerte filer kan gjenbrukes fra lageret. Personlige sider, API,
+  kalender og helsesjekk lagres ikke av tjenestearbeideren.
 - **Sjekk etter deploy:** `curl -sI https://fpl.marsk.no/sw.js` →
   `Cache-Control: no-store` og `application/javascript`;
   `curl -s https://fpl.marsk.no/sw.js | grep -o "fpl-[a-f0-9]*"` skal gi
-  den nye asset-hashen; `curl -sI 'https://fpl.marsk.no/manifest.webmanifest?v=1'`
+  gjeldende asset-hash. Bruk gjeldende ICON_VERSION, her `curl -sI 'https://fpl.marsk.no/manifest.webmanifest?v=3'`
   → `application/manifest+json` + `immutable`; `/offline` → 200.
 
 ## Verifisering etter deploy

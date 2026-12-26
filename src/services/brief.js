@@ -1,22 +1,19 @@
 // Bygger gameweek-briefen: buildBrief er ren datalogikk, assembleBrief henter
 // den fra FPL, og generateAiBrief legger AI-teksten på toppen når nøkkel finnes.
 import config from '../config.js';
-import { getBootstrap, getFixtures, getPicks, FplError } from './fplClient.js';
-import { buildBriefPrompt, sanitizeBriefText } from './prompts.js';
+import { squadFor, recommendationsFor } from './squad.js';
+import { roundContext, decimal, fixturesComplete, seasonOf } from './season.js';
+import { getBootstrap, getFixtures, sourceTime, isStale } from './fplClient.js';
+import { buildBriefPrompt, recommendationFacts, selectedFacts, selectionPrompt } from './prompts.js';
 import * as ai from './ai.js';
 import {
   nextEvent,
   flaggedPlayers,
   captainSuggestions,
-  transferOutCandidates,
-  transferInCandidates,
-  teamFdrMap,
   translateFplNews,
   byId,
-  resolvedGw,
-  resolvePicks,
 } from './analysis.js';
-import { formatDateTime, formatDay, formatEventName, formatTime } from './format.js';
+import { formatDateTime, formatDay, formatEventName, formatNewsDate, formatTime } from './format.js';
 
 /**
  * Grupperer kampene per dag. `deadline` (ISO) er valgfri: er den satt, får
@@ -26,7 +23,7 @@ import { formatDateTime, formatDay, formatEventName, formatTime } from './format
 export function groupFixturesByDay(fixtures, teamsById, deadline = null) {
   const deadlineMs = deadline ? new Date(deadline).getTime() : null;
   const sorted = [...fixtures]
-    .filter((f) => f.kickoff_time)
+    .filter(f => Number.isFinite(Date.parse(f.kickoff_time)))
     .sort((a, b) => new Date(a.kickoff_time) - new Date(b.kickoff_time));
   const days = [];
   for (const f of sorted) {
@@ -47,6 +44,14 @@ export function groupFixturesByDay(fixtures, teamsById, deadline = null) {
       beforeDeadline: deadlineMs === null ? null : date.getTime() < deadlineMs,
     });
   }
+  const unscheduled = fixtures.filter(f => !Number.isFinite(Date.parse(f.kickoff_time)));
+  if (unscheduled.length) days.push({
+    day: 'Tid ikke fastsatt', matches: unscheduled.map(f => ({
+      home: teamsById.get(f.team_h)?.name ?? '?', away: teamsById.get(f.team_a)?.name ?? '?',
+      homeCode: teamsById.get(f.team_h)?.code ?? null, awayCode: teamsById.get(f.team_a)?.code ?? null,
+      kickoff: 'Ukjent', kickoffIso: null, beforeDeadline: null,
+    })),
+  });
   return days;
 }
 
@@ -59,29 +64,10 @@ export function groupFixturesByDay(fixtures, teamsById, deadline = null) {
  * ellers ville lista vært tom akkurat når briefen trengs til GW1.
  */
 function globalCaptains(elements, fixtures, fromGw, limit = 3) {
-  const fdrByTeam = teamFdrMap(fixtures, fromGw, 1);
-  const allZeroMinutes = elements.every((p) => !p.minutes);
-  const candidates = elements
-    .filter((p) => (parseFloat(p.selected_by_percent) || 0) >= 15 && (allZeroMinutes || p.minutes > 0))
-    .map((p) => {
-      const avgFdr = fdrByTeam.get(p.team) ?? null;
-      return { p, avgFdr, ease: 6 - (avgFdr ?? 3.5) };
-    });
-  const scoreAll = (criterion) =>
-    candidates.map((c) => ({
-      ...c,
-      criterion,
-      score: (parseFloat(criterion === 'form' ? c.p.form : c.p.ep_next) || 0) * c.ease,
-    }));
-  let scored = scoreAll('form');
-  if (scored.every((s) => s.score === 0)) {
-    scored = scoreAll('ep_next');
-    if (scored.every((s) => s.score === 0)) return { list: [], criterion: null };
-  }
-  return {
-    list: scored.sort((a, b) => b.score - a.score).slice(0, limit),
-    criterion: scored[0].criterion,
-  };
+  const opening = elements.every(p => p.minutes === 0);
+  const candidates = elements.filter(p => decimal(p.selected_by_percent) >= 15 && (opening || p.minutes > 0));
+  const list = captainSuggestions(candidates, fixtures, fromGw, limit).map(c => ({ ...c, p: c.player }));
+  return { list, criterion: list[0]?.criterion ?? null };
 }
 
 export function buildBrief({ bootstrap, fixtures, myTeam = null }) {
@@ -106,7 +92,7 @@ export function buildBrief({ bootstrap, fixtures, myTeam = null }) {
   const fromGw = upcoming.id;
   const gwFixtures = fixtures.filter((f) => f.event === fromGw);
 
-  const injuries = flaggedPlayers(elements, 12)
+  const injuries = flaggedPlayers(elements, 12, seasonOf(bootstrap))
     .filter((p) => (parseFloat(p.selected_by_percent) || 0) >= 5)
     .map((p) => ({
       name: p.web_name,
@@ -116,11 +102,14 @@ export function buildBrief({ bootstrap, fixtures, myTeam = null }) {
       // Oversatt i kilden: da arver view, Discord-fallbacken og AI-prompten
       // norsken uten hver sin kopi av oversettelsen.
       news: translateFplNews(p.news) || 'Ingen detaljer',
+      detail: p.state.detail,
+      reported: p.news ? formatNewsDate(p.news_added) : null,
       status: p.status,
     }));
 
-  const globals = globalCaptains(elements, fixtures, fromGw);
-  const captains = globals.list.map(({ p, avgFdr }) => ({
+  const globals = isStale(bootstrap) || isStale(fixtures) ? { list: [], criterion: null } : globalCaptains(elements, fixtures, fromGw);
+  const captains = globals.list.map(({ p, avgFdr, tied, matchCount }) => ({
+    tied, matchCount,
     name: p.web_name,
     team: teamsById.get(p.team)?.short_name ?? '?',
     teamCode: teamsById.get(p.team)?.code ?? null,
@@ -130,20 +119,7 @@ export function buildBrief({ bootstrap, fixtures, myTeam = null }) {
     avgFdr,
   }));
 
-  let mine = null;
-  if (myTeam) {
-    const { squadPlayers, elements: all, bank, fromGw: gw } = myTeam;
-    const squadIds = new Set(squadPlayers.map((p) => p.id));
-    const outs = transferOutCandidates(squadPlayers, fixtures, gw);
-    mine = {
-      captains: captainSuggestions(squadPlayers, fixtures, gw),
-      transfers: outs.map((o) => ({
-        out: o,
-        inn: transferInCandidates(o.player, all, squadIds, bank, fixtures, gw),
-      })),
-    };
-  }
-
+  const mine = recommendationsFor(myTeam, fixtures);
   const fixturesByDay = groupFixturesByDay(gwFixtures, teamsById, upcoming.deadline_time);
   const fixturesBeforeDeadline = fixturesByDay
     .flatMap((d) => d.matches)
@@ -171,27 +147,22 @@ export function buildBrief({ bootstrap, fixtures, myTeam = null }) {
  * Setter sammen data-briefen fra FPL. Delt av /brief, /api/brief.json og
  * auto-briefen til Discord.
  */
-export async function assembleBrief() {
-  const [bootstrap, fixtures] = await Promise.all([getBootstrap(), getFixtures()]);
-  let myTeam = null;
-  if (config.hasTeamId) {
-    const gw = resolvedGw(bootstrap.events);
-    if (gw >= 1) {
-      try {
-        const picks = await getPicks(config.fplTeamId, gw);
-        myTeam = {
-          squadPlayers: resolvePicks(picks.picks, byId(bootstrap.elements)).map((s) => s.player),
-          elements: bootstrap.elements,
-          bank: picks.entry_history.bank,
-          fromGw: nextEvent(bootstrap.events)?.id ?? gw,
-        };
-      } catch (err) {
-        // 404 = ingen picks for runden ennå (typisk før sesongstart).
-        if (!(err instanceof FplError && err.status === 404)) throw err;
-      }
-    }
-  }
-  return buildBrief({ bootstrap, fixtures, myTeam });
+export async function assembleBrief(now = Date.now()) {
+  const bootstrap = await getBootstrap();
+  const { nextGw, season, uncertain } = roundContext(bootstrap, null, now);
+  const [fixtures, myTeam] = await Promise.all([
+    getFixtures().catch(() => []),
+    config.hasTeamId && nextGw ? squadFor(bootstrap, config.fplTeamId) : null,
+  ]);
+  const complete = !isStale(fixtures) && fixturesComplete(bootstrap, fixtures);
+  const data = uncertain ? { ...bootstrap, events: bootstrap.events.filter(e => !e.is_next) } : bootstrap;
+  return {
+    ...buildBrief({ bootstrap: data, fixtures, myTeam }),
+    ...(!complete && { captains: [], captainsCriterion: null }),
+    squadBasis: myTeam?.basis ?? null,
+    squadIds: myTeam?.squad?.map(s => s.player.id) ?? [], bank: myTeam?.bank ?? null,
+    season, observedAt: sourceTime(bootstrap), fixturesComplete: complete, stalePlayers: isStale(bootstrap),
+  };
 }
 
 /**
@@ -210,23 +181,40 @@ export function briefCacheKey(brief) {
  * viewet viser data-briefen. Teksten friskes opp av `refresh.js` og av
  * auto-briefen, som deler nøkkel via briefCacheKey.
  */
+export function briefBasis(brief) {
+  const data = { ...brief };
+  delete data.observedAt;
+  delete data.generatedAt;
+  return ai.fingerprint(data);
+}
+
+function briefFacts(brief) {
+  if (!brief.gameweek) return [];
+  return [
+    ...recommendationFacts(brief.mine),
+    ...brief.injuries.map(i => '**' + i.name + '** · ' + (i.detail ?? i.news)),
+    ...brief.captains.map(c => '**' + c.name + '** er en global kapteinskandidat. ' +
+      c.matchCount + ' kamp(er), snittvanskelighet ' + c.avgFdr.toFixed(1) + '.'),
+    'Frist for runde ' + brief.gameweek.id + ' er ' + brief.gameweek.deadlineFormatted + '.',
+  ];
+}
+
 export function getCachedAiBrief(brief) {
-  const entry = ai.getCached(briefCacheKey(brief));
-  if (!entry?.text) return null;
-  return { ...entry, text: sanitizeBriefText(entry.text, brief) };
+  if (brief.stalePlayers) return null;
+  const entry = ai.getCached(briefCacheKey(brief), briefBasis(brief));
+  return entry ? selectedFacts(entry, briefFacts(brief)) : null;
 }
 
 export async function generateAiBrief(brief) {
-  if (!ai.isEnabled()) return null;
+  if (!ai.isEnabled() || !brief.gameweek || brief.stalePlayers) return null;
+  const choices = briefFacts(brief);
   const result = await ai.generate({
-    cacheKey: briefCacheKey(brief),
+    cacheKey: briefCacheKey(brief), basis: briefBasis(brief),
     minIntervalMs: 60 * 60_000,
-    system: 'Du er en norsk Fantasy Premier League-ekspert. Skriv presist og handlingsorientert.',
-    prompt: buildBriefPrompt(brief),
-    maxTokens: 4000,
+    system: 'Prioriter handlingspunkter. Svar bare med en JSON-liste med punktnumre.',
+    prompt: selectionPrompt([brief.season, brief.observedAt, 'Arvede roller. Separate bytter i £ mill.',
+      buildBriefPrompt(brief)].join('\n'), choices),
+    maxTokens: 100,
   });
-  if (!result?.text) return null;
-  // Etterkontroll: modellen har påstått ting om deadline som ikke stemte med
-  // kampdataene. Uriktige setninger fjernes før briefen vises.
-  return { ...result, text: sanitizeBriefText(result.text, brief) };
+  return selectedFacts(result, choices);
 }

@@ -1,9 +1,8 @@
 import { Router } from 'express';
 import config from '../config.js';
-import { assembleTransfersPage, transferCommentCacheKey } from '../services/transfers.js';
+import { assembleTransfersPage, cachedTransferComment } from '../services/transfers.js';
 import { formatSigned, formatDay, formatTime } from '../services/format.js';
 import { formatPrice } from '../services/analysis.js';
-import * as ai from '../services/ai.js';
 import { getLastPriceChanges } from '../services/prices.js';
 
 const router = Router();
@@ -22,8 +21,9 @@ router.get('/', async (req, res, next) => {
       priceForecast: page.priceForecast,
       baseline: page.baseline,
       scenarios: page.scenarios,
+      ambiguousCount: page.ambiguousCount,
       // Kun cachen — genereringen eies av refresh.js (aldri en sidevisning).
-      aiComment: ai.getCached(transferCommentCacheKey()),
+      aiComment: cachedTransferComment(page.analysis, page.baseline),
       // Prisvarsler (v1.10.0): kun siste rapport fra disk/minne — aldri et FPL-kall her.
       priceChanges: getLastPriceChanges(),
       formatSigned,

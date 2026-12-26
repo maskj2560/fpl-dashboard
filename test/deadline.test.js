@@ -92,6 +92,11 @@ test('buildDeadlineCheck flagger suspendert starter', () => {
 });
 
 test('buildDeadlineCheck flagger usikker starter først ved ≤ 50 % spillesjanse', () => {
+  const unknown = baseElements();
+  unknown.get(2).status = 'd';
+  unknown.get(2).chance_of_playing_next_round = null;
+  assert.match(check({ elementsById: unknown }).findings[0].detail, /ikke oppgitt/);
+
   const e75 = baseElements();
   e75.get(2).status = 'd';
   e75.get(2).chance_of_playing_next_round = 75;

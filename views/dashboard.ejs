@@ -1,142 +1,185 @@
-<% if (deadlineEvent) { %>
-  <section class="hero">
-    <h1 class="sr-only">Neste deadline — <%= deadlineEvent.name %></h1>
-    <p class="eyebrow"><span class="gw-badge"><%= deadlineEvent.name %></span> Neste deadline</p>
-    <p class="hero-date"><%= formatDateTime(deadlineEvent.deadline_time) %></p>
-    <%# role=timer: aria-live er implisitt off, så sekundene leses aldri opp. %>
-    <div class="countdown" role="timer" data-deadline="<%= deadlineEvent.deadline_time %>">
-      <div class="unit"><span class="val" data-unit="d">–</span><span class="lbl">dager</span></div>
-      <div class="unit"><span class="val" data-unit="h">–</span><span class="lbl">timer</span></div>
-      <div class="unit"><span class="val" data-unit="m">–</span><span class="lbl">min</span></div>
-      <div class="unit"><span class="val" data-unit="s">–</span><span class="lbl">sek</span></div>
+<%
+  const round = locals.roundContext ?? {};
+  const upcoming = !round.ended && !round.uncertain && deadlineEvent;
+  const live = round.anyLive && round.currentGw != null;
+  const matches = live ? locals.liveMatches : upcoming ? locals.upcomingMatches : [];
+  const flags = locals.myFlags ?? [];
+  const own = locals.hasTeamId !== false;
+  const mainFlag = upcoming && !live && flags[0];
+  const mainChance = mainFlag?.state ? mainFlag.state.chance : mainFlag?.chance_of_playing_next_round;
+  const reported = locals.formatNewsDate ?? formatDay;
+%>
+<% if (upcoming) { %>
+  <div class="deadline-line">
+    <%- include('partials/icon', {icon: 'Tid'}) %>
+    <div>
+      <strong><%= deadlineEvent.name %></strong>
+      <time datetime="<%= deadlineEvent.deadline_time %>">Frist <%= formatDateTime(deadlineEvent.deadline_time) %></time>
     </div>
-    <% if (typeof calendarUrl !== 'undefined' && calendarUrl) { %>
-      <p class="hero-links"><a href="<%= calendarUrl %>">Abonner på kalender</a> <span class="hero-links-hint">— alle deadlines og troppens kamper, eller lim inn <code><%= calendarUrl %></code> i kalenderappen</span></p>
-    <% } %>
-  </section>
-<% } else { %>
-  <section class="hero">
-    <h1>Ingen kommende deadline</h1>
-    <p class="hero-date">Sesongen er ferdig eller ikke i gang ennå. Nedtellingen kommer tilbake så snart FPL åpner neste runde.</p>
-  </section>
+    <div class="countdown" role="timer" data-deadline="<%= deadlineEvent.deadline_time %>"></div>
+  </div>
 <% } %>
 
-<div class="grid grid-quad">
-  <section class="card">
-    <h2><span class="h2-title">Ukens flagg</span><span class="dim"><%= flagged.length %></span></h2>
-    <% if (flagged.length === 0) { %>
-      <p class="empty">Ingen spillere er flagget nå. Status endrer seg ofte etter pressekonferansene — sjekk igjen nærmere deadline.</p>
+<section class="round-lead">
+  <div class="round-decision">
+    <% if (live) { %>
+      <h1>Runde <%= round.currentGw %> pågår</h1>
+      <p>Poengene er foreløpige. Bonus og automatiske bytter kan endre summen.</p>
+    <% } else if (round.ended) { %>
+      <h1>Ingen kommende frist</h1>
+      <p>Sesongen er ferdigspilt.<% if (round.checkedGw) { %> Siste kontrollerte runde er <%= round.checkedGw %>.<% } %></p>
+    <% } else if (!upcoming) { %>
+      <h1>Fristen er uavklart</h1>
+      <p>Vi venter på en ny frist fra FPL.<% if (round.currentGw) { %> Aktiv runde er <%= round.currentGw %>.<% } %></p>
+    <% } else if (mainFlag) { %>
+      <h1><%= mainFlag.web_name %> <%= mainFlag.state?.conflict || mainFlag.status === 'a' || !Object.hasOwn(STATUS_LABELS, mainFlag.status) ? 'har fått et varsel' : 'er ' + STATUS_LABELS[mainFlag.status].toLowerCase() %></h1>
+      <% if (mainFlag.state?.conflict || mainFlag.state?.code === 'unknown' || mainFlag.state?.code === 'd' && mainChance == null) { %><p><%= mainFlag.state.detail %></p>
+      <% } else if (mainChance != null) { %><p>FPL anslår <%= display.number(mainChance) %> % sjanse for spill.</p><% } %>
+      <% if (mainFlag.news) { %><p><%= translateFplNews(mainFlag.news) %><% if (mainFlag.news_added) { %> · meldt <%= reported(mainFlag.news_added) %><% } %></p><% } %>
+      <p class="dim">Fra troppen i runde <%= myFlagsGw %>. Senere bytter kan mangle.</p>
+      <% if (flags.length > 1) { %>
+        <details class="hint-details">
+          <summary><%= flags.length - 1 %> flere spillere med varsel</summary>
+          <ul><% for (const p of flags.slice(1)) { %>
+            <li><%= p.web_name %> · <%= p.state?.detail ?? 'Ukjent status' %> <%= translateFplNews(p.news ?? '') %></li>
+          <% } %></ul>
+        </details>
+      <% } %>
     <% } else { %>
-      <div class="table-scroll">
-        <table class="data"><caption class="sr-only">Ukens flagg</caption>
-          <thead>
-            <tr><th>Spiller</th><th>Lag</th><th class="num">Eid</th><th>Status</th></tr>
-          </thead>
-          <tbody>
-            <% for (const p of flagged) { %>
-              <tr>
-                <td>
-                  <strong><%= p.web_name %></strong>
-                  <% if (p.news) { %>
-                    <span class="news"><%= translateFplNews(p.news) %></span>
-                    <%# Når FPL meldte det (v1.14.0): en skade fra juli er noe annet enn en fra i går. %>
-                    <% if (p.news_added) { %><span class="dim">meldt <%= formatDay(p.news_added) %></span><% } %>
+      <h1><%= own ? 'Hvem starter for deg?' : 'Før fristen' %></h1>
+      <% if (!own) { %>
+        <p>Se kampene og spillerne i form. <a href="/lag">Koble til laget ditt</a> for å få en egen lagsjekk.</p>
+      <% } else if (locals.myFlagsGw) { %>
+        <p>Ingen spillerflagg i troppen fra runde <%= myFlagsGw %>. Sjekk også bytter og spillere uten kamp.</p>
+      <% } else { %>
+        <p>Se hvem som er usikre, hvem som står uten kamp og hvem du kan velge som kaptein.</p>
+      <% } %>
+    <% } %>
+    <%- include('partials/sources') %>
+    <div class="actions">
+      <% if (live && own) { %>
+        <a href="/live" class="action">Følg runden</a>
+      <% } else if (round.ended) { %>
+        <a href="<%= own ? '/innsikt' : '#runden-i-tall' %>" class="action">Se <%= own ? 'sesongen din' : 'siste runde' %></a>
+      <% } else if (upcoming) { %>
+        <% if (own) { %><a href="/brief#lagsjekk" class="action" data-check>Se lagsjekk</a><% } %>
+        <a href="/brief" class="<%= own ? 'secondary' : 'action' %>" data-preparation>Åpne rundebrief</a>
+      <% } else { %>
+        <a href="/" class="action">Oppdater rundestatus</a>
+      <% } %>
+    </div>
+  </div>
+  <% if (matches?.length) { %>
+    <div class="match-window">
+      <h2><%= live ? 'På banen nå' : 'Første kamper' %></h2>
+      <% for (const [i, match] of matches.entries()) {
+        const home = teamsById.get(match.home);
+        const away = teamsById.get(match.away);
+      %>
+        <div class="<%= i ? 'match-line' : 'match-pitch' %>">
+          <div>
+            <% if (!i) { %>
+              <%- include('partials/club-shirt', {team: home}) %><%= home?.name ?? 'Ukjent lag' %>
+            <% } else { %><%- include('partials/club-badge', {team: home}) %><% } %>
+          </div>
+          <div>
+            <% if (live) { %>
+              <strong><%= match.homeScore ?? '?' %>–<%= match.awayScore ?? '?' %></strong>
+              <% if (match.minutes != null) { %><small><%= match.minutes %> min</small><% } %>
+            <% } else if (match.kickoffIso) { %>
+              <time datetime="<%= match.kickoffIso %>">
+                <strong><%= formatTime(match.kickoffIso) %></strong>
+                <small><%= formatDay(match.kickoffIso) %></small>
+              </time>
+            <% } else { %>Tid ikke satt<% } %>
+          </div>
+          <div>
+            <% if (!i) { %>
+              <%- include('partials/club-shirt', {team: away}) %><%= away?.name ?? 'Ukjent lag' %>
+            <% } else { %><%- include('partials/club-badge', {team: away}) %><% } %>
+          </div>
+        </div>
+      <% } %>
+    </div>
+  <% } %>
+</section>
+<% if (upcoming && locals.calendarUrl) { %>
+  <details class="hero-links">
+    <summary>Frister i kalenderen</summary>
+    <p><a href="<%= calendarUrl %>">Abonner på kalender</a> eller lim inn adressen i kalenderappen.</p>
+    <code><%= calendarUrl %></code>
+  </details>
+<% } %>
+
+<section class="home-section">
+  <h2>Spillere i hele FPL</h2>
+  <div class="home-columns">
+    <div>
+      <h3>Spillere med varsel</h3>
+      <p class="hint">Spillerne med høyest eierandel vises først. Sjanse for spill gjelder neste runde.</p>
+      <% if (!flagged.length) { %><p>Ingen spillere har varsel nå.</p><% } %>
+      <% for (const p of flagged) { %>
+        <div class="alert-player">
+          <a href="/spillere?sok=<%= encodeURIComponent(p.web_name) %>"><%= p.web_name %></a>
+          <%- include('partials/club-badge', { team: teamsById.get(p.team) }) %>
+          <span class="status status-<%= p.state?.code ?? p.status %>"><%= p.state?.label ?? STATUS_LABELS[p.status] ?? 'Ukjent' %></span>
+          <div class="dim"><%= p.selected_by_percent == null ? 'Ukjent eierandel' : 'Eid av ' + display.number(p.selected_by_percent) + ' %' %><% if (p.state?.conflict) { %> · <%= p.state.detail %><% } else if (p.state?.chance != null) { %> · <%= display.number(p.state.chance) %> % sjanse for spill<% } %></div>
+          <% if (p.news) { %>
+            <div><%= translateFplNews(p.news) %> <% if (p.news_added) { %><span class="dim">meldt <%= reported(p.news_added) %></span><% } %></div>
+          <% } %>
+        </div>
+      <% } %>
+    </div>
+    <%- include('partials/trend', { heading: 'Form', rows: inForm, metric: 'form', explanation: 'Snittpoeng per kamp klubben har spilt de siste 30 dagene. Bare spillere med spilletid.' }) %>
+    <%- include('partials/trend', { heading: 'Mest kjøpt denne runden', rows: boughtMost, metric: 'transfers_in_event', explanation: 'Antall kjøp blant alle FPL-lag siden forrige frist.' }) %>
+    <%- include('partials/trend', { heading: 'Mest solgt denne runden', rows: soldMost, metric: 'transfers_out_event', explanation: 'Antall salg blant alle FPL-lag siden forrige frist.' }) %>
+  </div>
+</section>
+
+<section class="home-section">
+  <h2>Kampene per lag</h2>
+  <p>H står for hjemme og B for borte. FPL vurderer kampene fra 1 (lett) til 5 (vanskelig). Spørsmålstegn betyr ukjent nivå.</p>
+  <% if (!round.fixturesComplete) { %><p class="source-warning">Kampprogrammet er ufullstendig. Det kan mangle kamper også i runder med kjent motstander.</p><% } %>
+  <% if (matrix.gameweeks.length) { %>
+    <p class="hint">Snittet gjelder viste kamper. Rull sidelengs for å se alle rundene.</p>
+    <div class="table-scroll fixtures" tabindex="0" role="region" aria-label="Kamper per lag">
+      <table class="data fdr-table"><caption class="sr-only">Motstandere, hjemme eller borte og vanskelighetsgrad per runde</caption>
+        <thead>
+          <tr>
+            <th scope="col">Lag</th>
+            <% for (const gw of matrix.gameweeks) { %><th scope="col">Runde <%= gw %></th><% } %>
+            <th class="num" scope="col">Snitt</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% for (const row of matrix.rows) { %>
+            <tr>
+              <th scope="row" class="fdr-team">
+                <%- include('partials/club-badge', {team: row.team, size: 'md'}) %>
+                <span class="team-name-full"><%= row.team.name %></span>
+              </th>
+              <% for (const cell of row.cells) { %>
+                <td class="fdr-cell">
+                  <% if (!cell.length) { %>
+                    <span class="fdr fdr-blank"><%= round.fixturesComplete ? 'Ingen kamp' : 'Ukjent' %></span>
+                  <% } %>
+                  <% for (const match of cell) { %>
+                    <span class="fdr fdr-<%= match.difficulty ?? 'blank' %>"><%= match.opponent %> · <%= match.home ? 'H' : 'B' %> · <%= match.difficulty ?? '?' %></span>
                   <% } %>
                 </td>
-                <td><%- include('partials/club-badge', { team: teamsById.get(p.team) }) %></td>
-                <td class="num"><%= p.selected_by_percent %> %</td>
-                <td>
-                  <span class="status status-<%= p.status %>"><%= STATUS_LABELS[p.status] ?? p.status %></span>
-                  <% if (p.chance_of_playing_next_round != null && p.status !== 'a') { %>
-                    <span class="chance"><%= p.chance_of_playing_next_round %> %</span>
-                  <% } %>
-                </td>
-              </tr>
-            <% } %>
-          </tbody>
-        </table>
-      </div>
-      <p class="hint">Flagg er FPLs egen tilgjengelighetsstatus. Prosenten er sjansen for spill i neste runde der FPL oppgir den.</p>
-    <% } %>
-  </section>
-
-  <section class="card">
-    <h2><span class="h2-title">Toppform</span><span class="dim"><%= inForm.length %></span></h2>
-    <% if (inForm.length === 0) { %>
-      <p class="empty">Formtallene nullstilles mellom sesongene. Toppformlisten fylles så snart den første runden er spilt.</p>
-    <% } else { %>
-      <div class="table-scroll">
-        <table class="data"><caption class="sr-only">Toppform</caption>
-          <thead>
-            <tr><th>Spiller</th><th>Lag</th><th>Pos</th><th class="num">Form</th><th class="num">Poeng</th></tr>
-          </thead>
-          <tbody>
-            <% for (const p of inForm) { %>
-              <tr>
-                <td><a href="/spillere?sok=<%= encodeURIComponent(p.web_name) %>"><strong><%= p.web_name %></strong></a></td>
-                <td><%- include('partials/club-badge', { team: teamsById.get(p.team) }) %></td>
-                <td><%= POSITIONS_SHORT[p.element_type] %></td>
-                <td class="num accent"><%= p.form %></td>
-                <td class="num"><%= p.total_points %></td>
-              </tr>
-            <% } %>
-          </tbody>
-        </table>
-      </div>
-    <% } %>
-  </section>
-
-  <section class="card">
-    <h2><span class="h2-title">Mest kjøpt denne runden</span><span class="dim"><%= boughtMost.length %></span></h2>
-    <% if (boughtMost.length === 0) { %>
-      <p class="empty">Ingen overganger er registrert i denne runden ennå. Listen fylles etter hvert som managerne begynner å bytte.</p>
-    <% } else { %>
-      <div class="table-scroll">
-        <table class="data"><caption class="sr-only">Mest kjøpt denne runden</caption>
-          <thead>
-            <tr><th>Spiller</th><th class="num">Pris</th><th class="num">Inn</th></tr>
-          </thead>
-          <tbody>
-            <% for (const p of boughtMost) { %>
-              <tr>
-                <td><a href="/spillere?sok=<%= encodeURIComponent(p.web_name) %>"><strong><%= p.web_name %></strong></a> <%- include('partials/club-badge', { team: teamsById.get(p.team) }) %></td>
-                <td class="num"><%= formatPrice(p.now_cost) %></td>
-                <td class="num accent">+<%= formatNumber(p.transfers_in_event) %></td>
-              </tr>
-            <% } %>
-          </tbody>
-        </table>
-      </div>
-    <% } %>
-  </section>
-
-  <section class="card">
-    <h2><span class="h2-title">Mest solgt denne runden</span><span class="dim"><%= soldMost.length %></span></h2>
-    <% if (soldMost.length === 0) { %>
-      <p class="empty">Ingen overganger er registrert i denne runden ennå. Listen fylles etter hvert som managerne begynner å bytte.</p>
-    <% } else { %>
-      <div class="table-scroll">
-        <table class="data"><caption class="sr-only">Mest solgt denne runden</caption>
-          <thead>
-            <tr><th>Spiller</th><th class="num">Pris</th><th class="num">Ut</th></tr>
-          </thead>
-          <tbody>
-            <% for (const p of soldMost) { %>
-              <tr>
-                <td><a href="/spillere?sok=<%= encodeURIComponent(p.web_name) %>"><strong><%= p.web_name %></strong></a> <%- include('partials/club-badge', { team: teamsById.get(p.team) }) %></td>
-                <td class="num"><%= formatPrice(p.now_cost) %></td>
-                <td class="num negative">−<%= formatNumber(p.transfers_out_event) %></td>
-              </tr>
-            <% } %>
-          </tbody>
-        </table>
-      </div>
-    <% } %>
-  </section>
+              <% } %>
+              <td class="num"><%= display.one(row.avgDifficulty) %></td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  <% } else { %><p>Ingen runder å vise.</p><% } %>
+</section>
 
   <%# «Runden i tall» (v1.14.0): FPLs egen fasit fra bootstrap.events[].
       Kommende runde har alltid snitt 0, så roundInNumbers velger siste ferdige. %>
-  <section class="card" id="runden-i-tall">
+  <section class="home-section" id="runden-i-tall">
     <% if (typeof roundStats === 'undefined' || !roundStats) { %>
       <h2><span class="h2-title">Runden i tall</span></h2>
       <p class="empty">Tallene kommer når første runde er ferdigspilt.</p>
@@ -146,16 +189,16 @@
         ['Mest valgt', roundStats.mostSelected, null],
         ['Mest kjøpt', roundStats.mostTransferredIn, null],
         ['Rundens beste', roundStats.topPlayer?.name ?? '–', roundStats.topPlayer ? `${roundStats.topPlayer.points} p` : null],
-        ['Mest kapteinet', roundStats.mostCaptained, null],
-        ['Mest visekapteinet', roundStats.mostViceCaptained, null],
+        ['Mest valgt som kaptein', roundStats.mostCaptained, null],
+        ['Mest valgt som visekaptein', roundStats.mostViceCaptained, null],
       ];
     %>
       <h2>
         <span class="h2-title">Runde <%= roundStats.gw %> i tall</span>
       </h2>
       <div class="stat-strip">
-        <div class="stat"><span class="stat-val"><%= roundStats.average %></span><span class="stat-lbl">Snitt</span></div>
-        <div class="stat"><span class="stat-val"><%= roundStats.highest == null ? '–' : formatNumber(roundStats.highest) %></span><span class="stat-lbl">Høyeste</span></div>
+        <div class="stat"><span class="stat-val"><%= display.number(roundStats.average) %></span><span class="stat-lbl">Snitt</span></div>
+        <div class="stat"><span class="stat-val"><%= roundStats.highest == null ? '–' : display.number(roundStats.highest) %></span><span class="stat-lbl">Høyeste</span></div>
       </div>
       <div class="table-scroll">
         <table class="data data--fit"><caption class="sr-only">Runde <%= roundStats.gw %> i tall</caption>
@@ -171,8 +214,8 @@
                 </td>
               </tr>
             <% } %>
-            <tr><th scope="row">Bytter</th><td><%= roundStats.transfersMade == null ? '–' : formatNumber(roundStats.transfersMade) %></td></tr>
-            <tr><th scope="row">Lag med rangering</th><td><%= roundStats.rankedCount == null ? '–' : formatNumber(roundStats.rankedCount) %></td></tr>
+            <tr><th scope="row">Bytter</th><td><%= roundStats.transfersMade == null ? '–' : display.number(roundStats.transfersMade) %></td></tr>
+            <tr><th scope="row">Lag med rangering</th><td><%= roundStats.rankedCount == null ? '–' : display.number(roundStats.rankedCount) %></td></tr>
           </tbody>
         </table>
       </div>
@@ -182,58 +225,12 @@
       <% } else { %>
         <ul class="rec-list">
           <% for (const c of roundStats.chips) { %>
-            <li><%= c.label %> <span class="dim"><%= formatNumber(c.count) %></span></li>
+            <li><%= c.label %> <span class="dim"><%= display.number(c.count) %></span></li>
           <% } %>
         </ul>
       <% } %>
     <% } %>
   </section>
-</div>
-
-<section class="card card-wide">
-  <h2>Fixture-vanskelighet — neste <%= matrix.gameweeks.length %> runder</h2>
-  <p class="legend">
-    <span class="fdr fdr-1">1 lett</span>
-    <span class="fdr fdr-2">2</span>
-    <span class="fdr fdr-3">3</span>
-    <span class="fdr fdr-4">4</span>
-    <span class="fdr fdr-5">5 vanskelig</span>
-  </p>
-  <div class="table-scroll">
-    <table class="data fdr-table"><caption class="sr-only">Fixture-vanskelighet per lag og runde</caption>
-      <thead>
-        <tr>
-          <th>Lag</th>
-          <% for (const gw of matrix.gameweeks) { %><th class="num">GW<%= gw %></th><% } %>
-          <th class="num">Snitt</th>
-        </tr>
-      </thead>
-      <tbody>
-        <% for (const row of matrix.rows) { %>
-          <tr>
-            <td class="fdr-team"><%- include('partials/club-badge', { team: row.team, size: 'md' }) %> <span class="dim team-name-full"><%= row.team.name %></span></td>
-            <% for (const cell of row.cells) { %>
-              <td class="fdr-cell">
-                <% if (cell.length === 0) { %>
-                  <span class="fdr fdr-blank">–</span>
-                <% } else { %>
-                  <% for (const match of cell) { %>
-                    <span class="fdr fdr-<%= match.difficulty %>" title="<%= match.home ? 'Hjemme' : 'Borte' %> mot <%= match.opponent %>">
-                      <%= match.home ? match.opponent : match.opponent.toLowerCase() %>
-                    </span>
-                  <% } %>
-                <% } %>
-              </td>
-            <% } %>
-            <td class="num dim"><%= row.avgDifficulty == null ? '–' : row.avgDifficulty.toFixed(1) %></td>
-          </tr>
-        <% } %>
-      </tbody>
-    </table>
-  </div>
-  <p class="hint">STORE bokstaver = hjemmekamp, små = bortekamp.</p>
-</section>
-
 <% if (newsPoints && newsPoints.length > 0) { %>
   <section class="card card-wide card-ai">
     <h2><span class="h2-title"><span class="ai-badge">AI</span> Siste FPL-nytt</span></h2>

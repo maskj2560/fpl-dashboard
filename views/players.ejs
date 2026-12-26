@@ -1,143 +1,179 @@
-<section class="page-head">
+<%
+  const shown = locals.display ?? { number: v => v ?? '–', one: v => v ?? '–', price: formatPrice };
+  // Samme drakter brukes i lista og i kortmalene. Del kun innenfor denne renderingen.
+  const graphics = new Map();
+  function clubGraphics(team) {
+    if (!graphics.has(team)) graphics.set(team, {
+      badge: include('partials/club-badge', { team, deferBadge: true }),
+      shirt: include('partials/club-shirt', { team, keeper: false }),
+      keeper: include('partials/club-shirt', { team, keeper: true }),
+    });
+    return graphics.get(team);
+  }
+  const columns = [
+    ['name', 'Spiller', 'text'], ['price', 'Pris', 'num'], ['points', 'Poeng', 'num'],
+    ['status', 'Status', 'text'], ['team', 'Klubb', 'text'], ['position', 'Posisjon', 'text'],
+    ['form', 'Form', 'num'], ['ppg', 'Poeng/kamp', 'num'], ['owned', 'Eierandel', 'num'],
+    ['xg', 'xG', 'num'], ['xa', 'xA', 'num'], ['dc', 'Forsvarsbidrag', 'num'],
+  ];
+%>
+<section class="page-head players-head">
   <h1>Spillere</h1>
-  <p class="dim">Klikk på et spillernavn for spillerkortet.
-  <span title="Forventede mål og målgivende for sesongen, fra FPL">xG/xA</span>
-  er FPLs forventede tall for sesongen.</p>
-  <div class="fane-rad" role="tablist" aria-label="Seksjoner på siden">
-    <button type="button" class="fane-knapp" role="tab" id="fane-tabell" data-fane="tabell" aria-controls="tabell" aria-selected="true">Tabell</button>
+  <div class="fane-rad" role="tablist" aria-label="Spillervisning">
+    <button type="button" class="fane-knapp" role="tab" id="fane-tabell" data-fane="tabell" aria-controls="tabell" aria-selected="true">Spillertabell</button>
     <button type="button" class="fane-knapp" role="tab" id="fane-differensialer" data-fane="differensialer" aria-controls="differensialer" aria-selected="false" tabindex="-1">Differensialer</button>
     <button type="button" class="fane-knapp" role="tab" id="fane-dodballtakere" data-fane="dodballtakere" aria-controls="dodballtakere" aria-selected="false" tabindex="-1">Dødballtakere</button>
   </div>
 </section>
+<%- include('partials/round-expiry', { path: '/spillere' }) %>
 
-<form class="filters" id="player-filters">
-  <label>
-    Søk
-    <input type="search" id="filter-search" placeholder="Spillernavn …" autocomplete="off">
-  </label>
-  <label>
-    Posisjon
-    <select id="filter-position">
-      <option value="">Alle</option>
-      <% for (const [id, name] of Object.entries(POSITIONS)) { %>
-        <option value="<%= id %>"><%= name %></option>
-      <% } %>
-    </select>
-  </label>
-  <label>
-    Lag
-    <select id="filter-team">
-      <option value="">Alle</option>
-      <% for (const t of teams) { %>
-        <option value="<%= t.id %>"><%= t.name %></option>
-      <% } %>
-    </select>
-  </label>
-  <label>
-    Maks pris
-    <input type="number" id="filter-price" min="3.5" max="16" step="0.1" placeholder="f.eks. 8.0">
-  </label>
-  <label>
-    Status
-    <select id="filter-status">
-      <option value="">Alle</option>
-      <% for (const [code, label] of Object.entries(STATUS_LABELS)) { %>
-        <option value="<%= code %>"><%= label %></option>
-      <% } %>
-    </select>
-  </label>
-  <button type="button" id="filter-reset">Nullstill</button>
-  <span class="dim" id="filter-count" role="status"></span>
-</form>
+<section id="tabell" role="tabpanel" aria-labelledby="fane-tabell">
+  <form class="player-filters" id="player-filters">
+    <div class="player-search">
+      <label for="filter-search">Søk etter spiller</label>
+      <div>
+        <input type="search" id="filter-search" placeholder="Spillernavn" autocomplete="off">
+        <button type="button" id="filter-toggle" aria-expanded="false" aria-controls="filter-fields">Filtre</button>
+      </div>
+    </div>
+    <strong id="filter-count" role="status"><%= shown.number(players.length) %> spillere</strong>
+    <div class="filters" id="filter-fields" hidden>
+      <label>Posisjon
+        <select id="filter-position">
+          <option value="">Alle posisjoner</option>
+          <% for (const [id, name] of Object.entries(POSITIONS)) { %>
+            <option value="<%= id %>"><%= name %></option>
+          <% } %>
+        </select>
+      </label>
+      <label>Klubb
+        <select id="filter-team">
+          <option value="">Alle klubber</option>
+          <% for (const t of teams) { %>
+            <option value="<%= t.id %>"><%= t.name %></option>
+          <% } %>
+        </select>
+      </label>
+      <label>Makspris (£ mill.)
+        <input type="text" id="filter-price" inputmode="decimal" pattern="[0-9]+([.,][0-9])?" placeholder="8,0">
+      </label>
+      <label>Tilgjengelighet
+        <select id="filter-status">
+          <option value="">Alle statuser</option>
+          <% for (const [code, label] of Object.entries(STATUS_LABELS)) { %>
+            <option value="<%= code %>"><%= label %></option>
+          <% } %>
+        </select>
+      </label>
+      <button type="button" id="filter-reset" class="btn-quiet">Nullstill filtre</button>
+    </div>
+    <div id="filter-active" class="player-filter-active"></div>
+  </form>
 
-<section class="card" id="tabell" role="tabpanel" aria-labelledby="fane-tabell">
-  <div class="duell-bar">
-    <span class="dim" id="duell-teller" role="status">0 av 2 valgt</span>
-    <button type="button" class="btn-accent" id="duell-start" disabled>Sammenlign</button>
-    <button type="button" class="btn-quiet" id="duell-tom">Tøm valg</button>
+  <section class="player-compare" aria-labelledby="duell-title">
+    <div>
+      <h2 id="duell-title">Sammenlign spillere</h2>
+      <p class="dim" id="duell-teller" role="status">Kryss av to spillere i tabellen.</p>
+    </div>
+    <ol class="player-compare-slots" id="duell-slots"></ol>
+    <button type="button" class="btn-accent" id="duell-start" disabled>Vis sammenligning</button>
+    <section id="duell" class="duell-panel" hidden></section>
+  </section>
+
+  <div class="player-table-head">
+    <span class="dim" id="players-sort">Poeng, høyest først</span>
+    <span class="dim player-scroll-hint">Flere kolonner →</span>
   </div>
-  <div class="table-scroll table-scroll--pinned">
-    <table class="data sortable" id="players-table" data-sortable><caption class="sr-only">Alle spillere</caption>
+  <div class="table-scroll table-scroll--pinned player-table-scroll">
+    <table class="data sortable" id="players-table" data-sortable><caption class="sr-only">Spillertabell. <span class="compare-instruction">Bruk avkrysningsboksene for å velge to spillere.</span> Pris i millioner pund. xG og xA er forventede mål og målgivende pasninger denne sesongen.</caption>
       <thead>
         <tr>
-          <th scope="col" data-nosort>Duell</th>
-          <th scope="col" data-type="text" aria-sort="none">Spiller</th>
-          <th scope="col" data-type="text" aria-sort="none">Lag</th>
-          <th scope="col" data-type="text" aria-sort="none">Pos</th>
-          <th scope="col" data-type="num" class="num" aria-sort="none">Pris</th>
-          <th scope="col" data-type="num" class="num" aria-sort="none">Form</th>
-          <th scope="col" data-type="num" class="num" aria-sort="descending">Poeng</th>
-          <th scope="col" data-type="num" class="num" aria-sort="none" title="Poeng per kamp">P/K</th>
-          <th scope="col" data-type="num" class="num" aria-sort="none">Eid&nbsp;%</th>
-          <th scope="col" data-type="num" class="num" aria-sort="none">xG</th>
-          <th scope="col" data-type="num" class="num" aria-sort="none">xA</th>
-          <th scope="col" data-type="num" class="num" aria-sort="none" title="Forsvarsbidrag: clearances, blocks, interceptions + recoveries + tackles">DC</th>
-          <th scope="col" data-type="text" aria-sort="none">Status</th>
+          <% for (const [key, title, type] of columns) { %>
+            <th scope="col" data-column="<%= key %>" data-type="<%= type %>" class="<%= type === 'num' ? 'num' : '' %>"<% if (key === 'points') { %> aria-sort="descending"<% } %>><button type="button" class="player-sort" disabled><%= title %></button></th>
+          <% } %>
         </tr>
       </thead>
       <tbody>
-        <% for (const p of players) { %>
+        <% for (const p of players) {
+          const club = teamsById.get(p.team);
+          const images = clubGraphics(club);
+          const pos = POSITIONS[p.element_type] ?? 'Ukjent posisjon';
+          const code = p.state?.code ?? p.status;
+          const status = p.state?.label ?? STATUS_LABELS[code] ?? 'Ukjent';
+          const schedule = locals.roundLabels?.get(p.team) ?? locals.unknownRound;
+          const price = Number.isInteger(p.now_cost) ? p.now_cost / 10 : null;
+          const fields = [p.form, p.points_per_game, p.selected_by_percent, p.expected_goals, p.expected_assists, p.defensive_contribution];
+        %>
           <tr
-            data-name="<%= p.web_name.toLowerCase() %>"
+            data-name="<%= [p.web_name, p.first_name, p.second_name].filter(Boolean).join(' ').toLocaleLowerCase('nb-NO') %>"
             data-pos="<%= p.element_type %>"
             data-team="<%= p.team %>"
-            data-price="<%= p.now_cost / 10 %>"
-            data-status="<%= p.status %>"
+            data-price="<%= price ?? '' %>"
+            data-status="<%= code %>"
             data-id="<%= p.id %>"
             data-navn="<%= p.web_name %>"
-            data-lag="<%= (teamsById.get(p.team) || {}).short_name || '' %>"
+            data-lag="<%= club?.short_name ?? '' %>"
+            data-round="<%= schedule ?? '' %>"
             data-form="<%= p.form %>"
             data-poeng="<%= p.total_points %>"
             data-pk="<%= p.points_per_game %>"
             data-eid="<%= p.selected_by_percent %>"
             data-xg="<%= p.expected_goals %>"
             data-xa="<%= p.expected_assists %>"
-            data-dc="<%= p.defensive_contribution ?? 0 %>"
+            data-dc="<%= p.defensive_contribution %>"
             data-min="<%= p.minutes %>"
             data-bonus="<%= p.bonus %>"
-            data-straffer="<%= p.penalties_order == null ? '' : p.penalties_order %>"
-            data-hjorner="<%= p.corners_and_indirect_freekicks_order == null ? '' : p.corners_and_indirect_freekicks_order %>"
-            data-frispark="<%= p.direct_freekicks_order == null ? '' : p.direct_freekicks_order %>"
+            data-straffer="<%= p.penalties_order ?? '' %>"
+            data-hjorner="<%= p.corners_and_indirect_freekicks_order ?? '' %>"
+            data-frispark="<%= p.direct_freekicks_order ?? '' %>"
           >
-            <td><input type="checkbox" class="duell-velg" aria-label="Velg <%= p.web_name %> til duell"></td>
-            <td><button type="button" class="navn-lenke js-spillerkort" data-id="<%= p.id %>"><%= p.web_name %></button></td>
-            <td><%- include('partials/club-badge', { team: teamsById.get(p.team) }) %></td>
-            <td><%= POSITIONS_SHORT[p.element_type] %></td>
-            <td class="num"><%= formatPrice(p.now_cost) %></td>
-            <td class="num"><%= p.form %></td>
-            <td class="num"><strong><%= p.total_points %></strong></td>
-            <td class="num"><%= p.points_per_game %></td>
-            <td class="num"><%= p.selected_by_percent %></td>
-            <td class="num"><%= p.expected_goals %></td>
-            <td class="num"><%= p.expected_assists %></td>
-            <td class="num"><%= p.defensive_contribution ?? 0 %></td>
-            <td><% if (p.status !== 'a') { %><span class="status status-<%= p.status %>"><%= STATUS_LABELS[p.status] ?? p.status %></span><% } %></td>
+            <th scope="row" class="player-identity" data-sort="<%= p.web_name %>">
+              <div class="player-identity-inner">
+                <label class="player-pick"><input type="checkbox" class="duell-velg" aria-label="Velg <%= p.web_name %> til sammenligning"></label>
+                <% if (club) { %>
+                  <span class="shirt" data-row-shirt><noscript><%- p.element_type === 1 ? images.keeper : images.shirt %></noscript></span>
+                <% } else { %>
+                  <%- images.shirt %>
+                <% } %>
+                <button type="button" class="navn-lenke js-spillerkort" data-id="<%= p.id %>" disabled><%= p.web_name %></button>
+              </div>
+            </th>
+            <td class="num" data-sort="<%= price ?? '' %>"><%= price == null ? '–' : shown.price(p.now_cost) %></td>
+            <td class="num" data-sort="<%= p.total_points %>"><strong><%= shown.number(p.total_points) %></strong></td>
+            <td data-sort="<%= status %>"><span class="player-status player-status--<%= code %>"><%= status %></span>
+              <% if (p.state?.chance != null && !p.state.conflict && code !== 'a') { %><span class="dim"> <%= p.state.chance %> %</span><% } %>
+              <% if (schedule) { %><div class="dim" data-expiring><%= schedule %></div><% } %>
+            </td>
+            <td data-sort="<%= club?.name ?? '' %>"><%- images.badge %></td>
+            <td data-sort="<%= pos %>"><%= pos %></td>
+            <% fields.forEach((value, i) => { %>
+              <td class="num" data-sort="<%= value ?? '' %>"><%= i >= 3 ? shown.number(value) : shown.one(value) %><%= i === 2 && value != null && value !== '' ? ' %' : '' %></td>
+            <% }); %>
           </tr>
         <% } %>
       </tbody>
     </table>
   </div>
-  <%# Rad-taket (v1.13.2): klienten viser de 100 første treffene og lar denne
-      knappen løfte taket. Uten JS står den skjult og alle radene vises. %>
-  <button type="button" id="players-more" class="btn-quiet" hidden>Vis alle spillere</button>
-
+  <button type="button" id="players-more" class="btn-quiet" hidden>Vis flere spillere</button>
   <p class="empty" id="players-empty" hidden>Ingen spillere matcher filtrene.
-    <button type="button" class="btn-link" id="players-empty-reset">Nullstill filtrene</button></p>
-
-  <%# Duellen hører til tabellen og bor derfor i samme fane — da følger den
-      fanens synlighet uten egen logikk. %>
-  <section id="duell" class="duell-panel" hidden></section>
+    <button type="button" class="btn-link" id="players-empty-reset">Nullstill filtre</button></p>
+  <details class="player-guide">
+    <summary>Om tallene i tabellen</summary>
+    <p>Pris er i millioner pund. Poeng, forventede mål (xG) og forventede målgivende pasninger (xA) gjelder sesongen. Form er FPLs formtall fra de siste 30 dagene. Strek betyr ukjent verdi.</p>
+  </details>
 </section>
+
 
 <section class="card" id="differensialer" role="tabpanel" aria-labelledby="fane-differensialer" hidden>
   <h2>Differensialer</h2>
-  <p class="dim">Spillere få eier globalt, rangert etter form og kampprogram:
-  score = form × (6 − snitt-FDR de neste tre rundene). Høy score betyr god form
-  mot et snilt program.</p>
+  <%- include('partials/sources', { families: ['bootstrap', 'fixtures'] }) %>
+  <p class="dim">Global eierandel fra FPL. Rangeringen kombinerer form med kampprogrammet i de neste tre rundene.
+  Poengtallet er form × (6 − gjennomsnittlig kampvanskelighet). En høy verdi betyr god form
+  og lettere kamper.</p>
   <% if (!differentials) { %>
-    <p class="empty">Differensialer kommer når formtallene finnes — etter første runde.</p>
+    <p class="empty">Differensialer krever formtall og et bekreftet kampprogram.</p>
   <% } else { %>
-    <fieldset class="terskel-velger">
+    <fieldset class="terskel-velger" data-expiring>
       <legend>Maks global eierandel</legend>
       <div class="terskel-segmenter">
         <% for (const t of differentials.terskler) { %>
@@ -146,34 +182,36 @@
       </div>
     </fieldset>
     <% for (const t of differentials.terskler) { %>
-      <div class="table-scroll" data-terskel="<%= t.prosent %>"<%= t.prosent === 10 ? '' : ' hidden' %>>
+      <div class="table-scroll" data-expiring data-terskel="<%= t.prosent %>"<%= t.prosent === 10 ? '' : ' hidden' %>>
         <% if (t.rows.length === 0) { %>
           <p class="empty">Ingen spillere under <%= t.prosent %>&nbsp;% har form akkurat nå.</p>
         <% } else { %>
           <table class="data"><caption class="sr-only">Differensialer under <%= t.prosent %> % eierandel</caption>
             <thead>
               <tr>
-                <th>Spiller</th>
-                <th>Lag</th>
-                <th>Pos</th>
-                <th class="num">Pris</th>
-                <th class="num">Form</th>
-                <th class="num">Eid&nbsp;%</th>
-                <th class="num" title="Snitt-FDR de neste tre rundene">FDR&nbsp;3</th>
-                <th class="num">Score</th>
+                <th scope="col">Spiller</th>
+                <th scope="col" class="num">Score</th>
+                <th scope="col" class="num">Eierandel</th>
+                <th scope="col" class="num">Form</th>
+                <th scope="col" class="num" title="Gjennomsnitt de neste tre rundene">Kampvanskelighet</th>
+                <th scope="col" class="num">Pris</th>
+                <th scope="col">Klubb</th>
+                <th scope="col">Posisjon</th>
               </tr>
             </thead>
             <tbody>
               <% for (const r of t.rows) { %>
                 <tr>
-                  <td><button type="button" class="navn-lenke js-spillerkort" data-id="<%= r.id %>"><%= r.navn %></button></td>
+                  <td><button type="button" class="navn-lenke js-spillerkort" data-id="<%= r.id %>"><%= r.navn %></button>
+                    <div class="dim"><%= locals.roundLabels?.get(r.lag?.id) %></div>
+                  </td>
+                  <td class="num score-celle" style="--andel: <%= r.andel %>%"><strong><%= shown.one(r.score) %></strong></td>
+                  <td class="num"><%= shown.one(r.eid) %> %</td>
+                  <td class="num"><%= shown.one(r.form) %></td>
+                  <td class="num"><%= shown.one(r.fdr3) %></td>
+                  <td class="num"><%= shown.one(r.pris) %></td>
                   <td><%- include('partials/club-badge', { team: r.lag && { code: r.lag.kode, short_name: r.lag.kort, name: r.lag.navn } }) %></td>
                   <td><%= r.posKort %></td>
-                  <td class="num"><%= r.pris %></td>
-                  <td class="num"><%= r.form %></td>
-                  <td class="num"><%= r.eid %></td>
-                  <td class="num"><%= r.fdr3 %></td>
-                  <td class="num score-celle" style="--andel: <%= r.andel %>%"><strong><%= r.score %></strong></td>
                 </tr>
               <% } %>
             </tbody>
@@ -186,16 +224,16 @@
 
 <section class="card" id="dodballtakere" role="tabpanel" aria-labelledby="fane-dodballtakere" hidden>
   <h2>Dødballtakere</h2>
-  <p class="dim">De to første i køen per klubb, hentet fra FPLs egne ordenstall.
-  «–» betyr at FPL ikke har oppgitt noen taker for rollen.</p>
+  <%- include('partials/sources', { families: ['bootstrap'] }) %>
+  <p class="dim">Inntil to valg per klubb og dødballtype. Køen kommer fra FPL.</p>
   <div class="dodball-grid">
     <% for (const rad of setPieces) { %>
       <article class="dodball-kort">
-        <div class="dodball-klubb"><%- include('partials/club-badge', { team: { code: rad.lag.kode, short_name: rad.lag.kort, name: rad.lag.navn } }) %></div>
+        <h3 class="dodball-klubb"><%- include('partials/club-badge', { team: { code: rad.lag.kode, short_name: rad.lag.kort, name: rad.lag.navn } }) %> <%= rad.lag.navn %></h3>
         <dl class="dodball-roller">
-          <% for (const [rolle, etikett] of [['straffer', 'Straffer'], ['hjorner', 'Hjørner/indirekte'], ['frispark', 'Direkte frispark']]) { %>
+          <% for (const [rolle, etikett] of [['straffer', 'Straffer'], ['hjorner', 'Hjørnespark og indirekte frispark'], ['frispark', 'Direkte frispark']]) { %>
             <dt class="dodball-rolle"><%= etikett %></dt>
-            <dd class="dodball-takere"><% if (rad[rolle].length === 0) { %>–<% } else { %><% rad[rolle].forEach((t, i) => { %><% if (i > 0) { %> · <% } %><%= i + 1 %>. <button type="button" class="navn-lenke js-spillerkort" data-id="<%= t.id %>"><%= t.navn %></button><% }) %><% } %></dd>
+            <dd class="dodball-takere"><% if (rad[rolle].length === 0) { %>Ingen registrert<% } else { %><ol><% for (const t of rad[rolle]) { %><li><button type="button" class="navn-lenke js-spillerkort" data-id="<%= t.id %>"><%= t.navn %></button></li><% } %></ol><% } %></dd>
           <% } %>
         </dl>
       </article>
@@ -206,8 +244,8 @@
 <%# Draktene rendres server-side av clubAssets-vokteren og klones av klienten.
     Modalen skriver derfor aldri en <img> for en fil som ikke finnes. %>
 <% for (const t of teams) { %>
-<template data-shirt="<%= t.id %>"><%- include('partials/club-shirt', { team: t, keeper: false }) %></template>
-<template data-shirt-keeper="<%= t.id %>"><%- include('partials/club-shirt', { team: t, keeper: true }) %></template>
+<template data-shirt="<%= t.id %>"><%- clubGraphics(t).shirt %></template>
+<template data-shirt-keeper="<%= t.id %>"><%- clubGraphics(t).keeper %></template>
 <% } %>
 
 <div id="spillerkort" class="modal" hidden>

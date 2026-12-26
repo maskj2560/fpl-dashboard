@@ -1,3 +1,4 @@
+import { checked, completePicks } from './season.js';
 // Liga-innsikt (v1.6.0): rene analysefunksjoner for /liga — ligaintern
 // rank per runde, flerserie-graf, rival-radar og kaptein-liga.
 // Ingen nettverkskall her utenom assemble-funksjonene, som kun bruker
@@ -11,6 +12,7 @@ import {
   getPicks,
   getPicksHistoric,
   getLiveHistoric,
+  getLive,
   getEntryHistory,
   getEntryHistoryHistoric,
 } from './fplClient.js';
@@ -96,16 +98,21 @@ export function buildLeagueGraph({ ranks, myEntry, rivalEntry = null, width = 60
 
   const series = ranks.series.map((s) => {
     const pts = [];
+    const segments = [];
     let lastRank = null;
     s.points.forEach((p, i) => {
       if (!p) return;
-      pts.push(`${xAt(i)},${yAt(p.rank)}`);
+      if (!s.points[i-1]) segments.push([]);
+      const xy = xAt(i) + ',' + yAt(p.rank);
+      pts.push(xy);
+      segments.at(-1).push(xy);
       lastRank = p.rank;
     });
     return {
       entry: s.entry,
       name: s.entryName || s.playerName,
-      points: pts.join(' '),
+      points: pts.join(' '), segments: segments.map(a => a.join(' ')),
+      values: s.points.map((p,i) => ({ gw: ranks.gws[i], rank: p?.rank ?? null, total: p?.total ?? null })),
       me: s.entry === myEntry,
       rival: rivalEntry !== null && s.entry === rivalEntry,
       lastRank,
@@ -164,15 +171,15 @@ function displayPlayer(element, teamsById) {
     name: element.web_name,
     teamCode: team.code ?? null,
     teamShort: team.short_name ?? '',
-    eventPoints: Number.isFinite(element.event_points) ? element.event_points : 0,
+    eventPoints: Number.isFinite(element.event_points) ? element.event_points : null,
   };
 }
 
 function captainOf(picks, elementsById, teamsById) {
-  const pick = (picks?.picks ?? []).find((p) => p.is_captain);
+  const pick = effectiveCaptain(picks);
   const element = pick ? elementsById.get(pick.element) : null;
   if (!element) return null;
-  return { ...displayPlayer(element, teamsById), tc: pick.multiplier === 3 };
+  return { ...displayPlayer(element, teamsById), multiplier: pick.multiplier ?? null, tc: pick.multiplier === 3 };
 }
 
 /**
@@ -204,8 +211,8 @@ export function buildRivalCompare({ myEntry, rivalEntry, results, myPicks, rival
   return {
     me,
     rival,
-    gapTotal: (rival.total ?? 0) - (me.total ?? 0),
-    gapEvent: (rival.eventTotal ?? 0) - (me.eventTotal ?? 0),
+    gapTotal: rival.total == null || me.total == null ? null : rival.total - me.total,
+    gapEvent: rival.eventTotal == null || me.eventTotal == null ? null : rival.eventTotal - me.eventTotal,
     diff: { theirs: enrich(diff.theirs), mine: enrich(diff.mine) },
     shared,
     captains: {
@@ -232,7 +239,7 @@ export function effectiveCaptain(picks) {
 
 function livePointsMap(live) {
   const map = new Map();
-  for (const e of live?.elements ?? []) map.set(e.id, e.stats?.total_points ?? 0);
+  for (const e of live?.elements ?? []) map.set(e.id, e.stats?.total_points ?? null);
   return map;
 }
 
@@ -249,7 +256,7 @@ export function buildCaptainLeague({ results, picksByEntry, liveByGw, elements, 
   const rows = results.map((r) => {
     let sumPoints = 0;
     let sumLost = 0;
-    let rounds = 0;
+    const observed = new Set();
     let last = null;
 
     for (const gw of gws) {
@@ -261,7 +268,9 @@ export function buildCaptainLeague({ results, picksByEntry, liveByGw, elements, 
         continue;
       }
       const points = livePointsMap(live);
-      const capPoints = points.get(cap.element) ?? 0;
+      if (!Number.isFinite(points.get(cap.element)) ||
+        picks.picks.some(p => p.position <= 11 && !Number.isFinite(points.get(p.element)))) continue;
+      const capPoints = points.get(cap.element);
       const optimal = picks.picks
         .filter((p) => p.position <= 11)
         .reduce((best, p) => Math.max(best, points.get(p.element) ?? 0), 0);
@@ -269,7 +278,7 @@ export function buildCaptainLeague({ results, picksByEntry, liveByGw, elements, 
 
       sumPoints += capPoints;
       sumLost += lost;
-      rounds += 1;
+      observed.add(gw);
 
       if (gw === lastGw) {
         const element = elementsById.get(cap.element);
@@ -289,11 +298,15 @@ export function buildCaptainLeague({ results, picksByEntry, liveByGw, elements, 
       entry: r.entry,
       entryName: r.entry_name ?? '',
       last,
-      sum: { points: sumPoints, lost: sumLost, rounds },
+      missingGws: gws.filter(gw => !observed.has(gw)),
+      sum: { points: sumPoints, lost: sumLost, rounds: observed.size },
     };
   });
 
-  rows.sort((a, b) => b.sum.points - a.sum.points || a.sum.lost - b.sum.lost);
+  // Behold ligarekkefølgen ved ulik dekning. Delsummer kan ikke rangeres.
+  if (rows.every(row => !row.missingGws.length)) {
+    rows.sort((a, b) => b.sum.points - a.sum.points || a.sum.lost - b.sum.lost);
+  }
 
   return {
     gws,
@@ -340,7 +353,8 @@ async function softNull(fn) {
  * graf og kaptein-liga feiler mykt til null hver for seg.
  */
 export async function assembleLeagueInsights({ leagueId, teamId = config.fplTeamId, requestedRival = null }) {
-  const [bootstrap, standings] = await Promise.all([getBootstrap(), getLeagueStandings(leagueId)]);
+  const bootstrap = await getBootstrap();
+  const standings = await getLeagueStandings(leagueId);
 
   const results = (standings?.standings?.results ?? []).slice(0, MAX_MANAGERS);
   const leagueName = standings?.league?.name ?? '';
@@ -357,12 +371,22 @@ export async function assembleLeagueInsights({ leagueId, teamId = config.fplTeam
 
   const finishedAll = events.filter((e) => e.finished).map((e) => e.id);
   const finishedGws = finishedAll.slice(-CAPTAIN_LEAGUE_DEPTH);
+  const settled = g => checked(events.find(e => e.id === g));
+  base.unchecked = finishedAll.filter(g => !settled(g));
+  base.partial = Boolean(standings.standings.has_next || standings.standings.results.length > results.length);
 
   // Rival-radar: rundens picks for meg og rivalen — aldri resten av ligaen.
   base.rival = await softNull(async () => {
     if (!rivalEntry || gw < 1) return null;
-    const [myPicks, rivalPicks] = await Promise.all([getPicks(teamId, gw), getPicks(rivalEntry, gw)]);
-    return buildRivalCompare({ myEntry: teamId, rivalEntry, results, myPicks, rivalPicks, elements, teamsById });
+    const [myPicks, rivalPicks, live] = await Promise.all([getPicks(teamId, gw), getPicks(rivalEntry, gw),
+      (checked(events.find(e => e.id === gw)) ? getLiveHistoric(gw) : getLive(gw)).catch(() => null)]);
+    if (!completePicks(myPicks) || !completePicks(rivalPicks)) {
+      base.partial = true;
+      return null;
+    }
+    const scores = livePointsMap(live);
+    const players = elements.map(p => ({ ...p, event_points: scores.get(p.id) ?? null }));
+    return buildRivalCompare({ myEntry: teamId, rivalEntry, results, myPicks, rivalPicks, elements: players, teamsById });
   });
 
   // Sesonggraf: entry-history per manager. Egen id ALLTID via
@@ -370,7 +394,9 @@ export async function assembleLeagueInsights({ leagueId, teamId = config.fplTeam
   // men regelen står: egen id skal alltid være fersk.
   base.graph = await softNull(async () => {
     const histories = await _mapLimit(results, 8, async (r) => {
-      const history = r.entry === teamId ? await getEntryHistory(r.entry) : await getEntryHistoryHistoric(r.entry);
+      const history = await (r.entry === teamId || base.unchecked.length ? getEntryHistory(r.entry) :
+        getEntryHistoryHistoric(r.entry)).catch(() => null);
+      if (!history || history.current.length < finishedAll.length) base.partial = true;
       return [r.entry, history?.current ?? []];
     });
     const ranks = leagueRanksByGw({ results, histories: new Map(histories), maxGw: finishedAll.at(-1) ?? 0 });
@@ -380,14 +406,14 @@ export async function assembleLeagueInsights({ leagueId, teamId = config.fplTeam
   // Kaptein-liga: picks + live KUN for ferdige runder i dybdevinduet.
   base.captainLeague = await softNull(async () => {
     if (finishedGws.length === 0) return null;
-    const liveRows = await _mapLimit(finishedGws, 8, async (g) => [g, await getLiveHistoric(g)]);
+    const liveRows = await _mapLimit(finishedGws, 8, async g => [g, await (settled(g) ? getLiveHistoric(g) : getLive(g)).catch(() => null)]);
     const liveByGw = new Map(liveRows);
 
     const wanted = [];
     for (const r of results) for (const g of finishedGws) wanted.push([r.entry, g]);
     const picksRows = await _mapLimit(wanted, 8, async ([entry, g]) => {
       try {
-        return [entry, g, await getPicksHistoric(entry, g)];
+        return [entry, g, await (settled(g) ? getPicksHistoric(entry, g) : getPicks(entry, g))];
       } catch {
         return [entry, g, null]; // 404 o.l.: manageren fantes ikke den runden
       }
@@ -395,7 +421,9 @@ export async function assembleLeagueInsights({ leagueId, teamId = config.fplTeam
     const picksByEntry = new Map();
     for (const [entry, g, picks] of picksRows) {
       if (!picksByEntry.has(entry)) picksByEntry.set(entry, new Map());
-      picksByEntry.get(entry).set(g, picks);
+      const full = completePicks(picks);
+      if (!full || !liveByGw.get(g)) base.partial = true;
+      picksByEntry.get(entry).set(g, full ? picks : null);
     }
 
     return buildCaptainLeague({
@@ -409,6 +437,7 @@ export async function assembleLeagueInsights({ leagueId, teamId = config.fplTeam
     });
   });
 
+  if (base.captainLeague?.rows.some(row => row.missingGws.length)) base.partial = true;
   return base;
 }
 
@@ -435,7 +464,7 @@ function buildReportDetails({ results, picksByEntry, live, elements, eventId }) 
   if (!picksByEntry || !live || !elements?.length) return empty;
 
   const pointsOf = new Map();
-  for (const e of live.elements ?? []) pointsOf.set(e.id, e.stats?.total_points ?? 0);
+  for (const e of live.elements ?? []) pointsOf.set(e.id, e.stats?.total_points ?? null);
   const nameOf = new Map(elements.map((e) => [e.id, e.web_name]));
 
   const teams = [];
@@ -444,6 +473,7 @@ function buildReportDetails({ results, picksByEntry, live, elements, eventId }) 
     const picks = picksByEntry.get(r.entry)?.get(eventId);
     if (!picks?.picks?.length) continue;
 
+    if (picks.picks.some(p => !Number.isFinite(pointsOf.get(p.element)))) continue;
     const xi = picks.picks.filter((p) => p.multiplier > 0);
     const benched = picks.picks.filter((p) => p.multiplier === 0);
     const reported = picks.entry_history?.points_on_bench;
@@ -465,8 +495,8 @@ function buildReportDetails({ results, picksByEntry, live, elements, eventId }) 
       playerName: r.player_name ?? '',
       bench,
       chip: chipLabel(picks.active_chip),
-      transfers: picks.entry_history?.event_transfers ?? 0,
-      hit: picks.entry_history?.event_transfers_cost ?? 0,
+      transfers: picks.entry_history?.event_transfers ?? null,
+      hit: picks.entry_history?.event_transfers_cost ?? null,
       topScorer: top,
     });
   }
@@ -496,14 +526,15 @@ function buildReportDetails({ results, picksByEntry, live, elements, eventId }) 
  * toppscorer) og differensialer/flopper når picks + live + elements
  * sendes med. Rene data — prompten bygges i prompts.js.
  */
-export function buildReportData({ event, leagueName, results, captainRound, myEntry, picksByEntry, live, elements }) {
-  const byEvent = [...results].sort((a, b) => (b.event_total ?? 0) - (a.event_total ?? 0));
+export function buildReportData({ event, leagueName, results, partial = false, captainRound, myEntry, picksByEntry, live, elements }) {
+  const byEvent = results.filter(r => Number.isFinite(r.event_total)).sort((a,b) => b.event_total - a.event_total);
+  const ranked = !partial && byEvent.length === results.length && byEvent.length > 1;
   const capByEntry = new Map((captainRound?.rows ?? []).map((r) => [r.entry, r.last]));
 
   const meta = (r) => ({
     entryName: r.entry_name ?? '',
     playerName: r.player_name ?? '',
-    eventTotal: r.event_total ?? 0,
+    eventTotal: r.event_total ?? null,
   });
 
   const myRow = results.find((r) => r.entry === myEntry) ?? null;
@@ -512,25 +543,25 @@ export function buildReportData({ event, leagueName, results, captainRound, myEn
   return {
     event: { id: event.id, name: event.name },
     league: { name: leagueName, size: results.length },
-    winner: byEvent.length ? meta(byEvent[0]) : null,
-    loser: byEvent.length ? meta(byEvent.at(-1)) : null,
+    winner: ranked && byEvent[0].event_total > byEvent[1].event_total ? meta(byEvent[0]) : null,
+    loser: ranked && byEvent.at(-1).event_total < byEvent.at(-2).event_total ? meta(byEvent.at(-1)) : null,
     movers: results
-      .filter((r) => r.last_rank && r.rank !== r.last_rank)
+      .filter((r) => r.last_rank && r.rank && r.rank !== r.last_rank)
       .map((r) => ({ entryName: r.entry_name ?? '', from: r.last_rank, to: r.rank })),
     table: results.map((r) => ({
       rank: r.rank,
       entryName: r.entry_name ?? '',
       playerName: r.player_name ?? '',
-      eventTotal: r.event_total ?? 0,
-      total: r.total ?? 0,
+      eventTotal: r.event_total ?? null,
+      total: r.total ?? null,
     })),
     mine: myRow
       ? {
           entryName: myRow.entry_name ?? '',
           rank: myRow.rank,
           lastRank: myRow.last_rank ?? null,
-          eventTotal: myRow.event_total ?? 0,
-          total: myRow.total ?? 0,
+          eventTotal: myRow.event_total ?? null,
+          total: myRow.total ?? null,
           captain: myCap
             ? { name: myCap.name, points: myCap.points, lost: myCap.lost, tc: myCap.tc }
             : null,
@@ -563,7 +594,8 @@ export async function assembleLeagueReportData({ leagueId, teamId = config.fplTe
   const liveByGw = new Map([[event.id, live]]);
   const picksRows = await _mapLimit(results, 8, async (r) => {
     try {
-      return [r.entry, await getPicksHistoric(r.entry, event.id)];
+      const picks = await getPicksHistoric(r.entry, event.id);
+      return [r.entry, completePicks(picks) ? picks : null];
     } catch {
       return [r.entry, null];
     }
@@ -580,10 +612,18 @@ export async function assembleLeagueReportData({ leagueId, teamId = config.fplTe
     lastGw: event.id,
   });
 
+  // Tabellen følger siste publiserte runde. En eldre runderapport
+  // må hente rundepoengene fra riktig historikk, ikke dagens tabell.
+  const sameRound = resolvedGw(bootstrap.events) === event.id;
+  const roundRows = sameRound ? results : results.map(r => {
+    const h = picksByEntry.get(r.entry)?.get(event.id)?.entry_history;
+    return { ...r, event_total: h?.points ?? null, total: h?.total_points ?? null, rank: null, last_rank: null };
+  });
   return buildReportData({
     event,
     leagueName: standings?.league?.name ?? '',
-    results,
+    results: roundRows,
+    partial: Boolean(standings.standings.has_next || standings.standings.results.length > results.length),
     captainRound,
     myEntry: teamId,
     picksByEntry,

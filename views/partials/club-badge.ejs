@@ -1,6 +1,7 @@
 <%#
   Klubbmerke + kortnavn. Locals: team ({ code, short_name, name }),
   size ('sm' 18 px | 'md' 28 px | 'lg' 40 px, default 'sm'), showName (default true).
+  deferBadge er bare for spillertabellen, som laster merket sammen med drakten.
   <img> skrives KUN når clubAssets sier fila finnes — ellers en nøytral
   plassholder. Aldri et brutt bilde, heller ikke uten JS. Bildet er
   dekorativt (alt=""): navnet står som tekst ved siden av, eller som
@@ -12,7 +13,12 @@
   const _assets = typeof clubAssets !== 'undefined' ? clubAssets : null;
   const _code = team ? team.code : undefined;
   const _has = Boolean(_assets && _assets.hasBadge(_code));
+  const _src = _has ? '/img/clubs/t' + _code + '.png?v=' + _assets.version : null;
+  const _defer = locals.deferBadge === true;
   const _short = (team && team.short_name) || '?';
   const _full = (team && team.name) || _short;
 %>
-<span class="club club--<%= _size %>"><% if (_has) { %><img class="club-img" src="/img/clubs/t<%= _code %>.png?v=<%= _assets.version %>" width="70" height="70" alt="" loading="lazy" decoding="async"><% } else { %><span class="club-fallback" aria-hidden="true"></span><% } %><% if (_showName) { %><span class="club-name"><%= _short %></span><% } else { %><span class="sr-only"><%= _full %></span><% } %></span>
+<span class="club club--<%= _size %>"><% if (_has) { -%>
+<% if (_defer) { %><span class="club-img" data-row-badge="<%= _src %>"><noscript><% } -%>
+<img class="club-img" src="<%= _src %>" width="70" height="70" alt="" loading="lazy" decoding="async"><% if (_defer) { %></noscript></span><% } -%>
+<% } else { %><span class="club-fallback" aria-hidden="true"></span><% } %><% if (_showName) { %><span class="club-name"><%= _short %></span><% } else { %><span class="sr-only"><%= _full %></span><% } %></span>

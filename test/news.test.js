@@ -22,7 +22,7 @@ test('nextSummaryUpdateAt gir generatedAt + maks-alderen, null uten tidspunkt', 
   assert.equal(nextSummaryUpdateAt(undefined), null);
 });
 import * as ai from '../src/services/ai.js';
-import { clear as cacheClear } from '../src/services/cache.js';
+import { clear as cacheClear, _setNow as cacheNow, _flush as cacheFlush } from '../src/services/cache.js';
 
 ai._setHooks({ load: () => null, save: () => {} }); // v1.13.0: AI-statistikken skriver aldri til ekte DATA_DIR i tester
 
@@ -249,6 +249,32 @@ test('getNews serverer cachet oppsummering uansett alder', async () => {
     assert.equal(state.calls, 1, 'ingen regenerering fra sidevisningen');
     assert.match(news.summary.text, /Haaland/);
     assert.equal(news.points.length, 1);
+  });
+});
+
+test('Endret kildegrunnlag opphever oppsummeringen, RSS-feil bevarer de siste gyldige sakene', async () => {
+  await withNewsEnv(async state => {
+    cacheNow(() => state.clock);
+    try {
+      await refreshNewsSummary();
+      assert.equal((await getNews()).points.length, 1);
+      global.fetch = async () => new Response(RSS.replace('ute med skade', 'tilbake etter skade'));
+      state.clock += 901000;
+      await getNews();
+      await cacheFlush();
+      assert.equal((await getNews()).points.length, 0);
+      global.fetch = async () => new Response('', { status: 503 });
+      state.clock += 901000;
+      await getNews();
+      await cacheFlush();
+      const old = await getNews();
+      assert.equal(old.feedCoverage.observed, 0);
+      assert.equal(old.feedCoverage.stale, true);
+      assert.equal(old.items.length, 1);
+      assert.match(old.items[0].title, /tilbake/);
+    } finally {
+      cacheNow(null);
+    }
   });
 });
 

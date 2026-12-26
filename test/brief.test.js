@@ -218,7 +218,7 @@ test('buildBrief legger teamCode på skader, kapteiner og kamper (klubbgrafikk)'
   ];
   const brief = buildBrief({ bootstrap: kapteinBootstrap(elements), fixtures: kapteinFixtures });
   assert.equal(brief.injuries[0].teamCode, 3);
-  assert.equal(brief.captains[0].teamCode, 3);
+  assert.equal(brief.captains[0].teamCode, 8, 'ukjent risiko utelukker den flaggede spilleren');
   const m = brief.fixturesByDay[0].matches[0];
   assert.equal(m.homeCode, 3);
   assert.equal(m.awayCode, 8);
@@ -251,7 +251,7 @@ test('getCachedAiBrief gir null når ingenting er generert ennå', async () => {
   }
 });
 
-test('getCachedAiBrief serverer cachet tekst uansett alder, etterkontrollert', async () => {
+test('getCachedAiBrief avviser tidligere fritekst uten samsvarende grunnlag', async () => {
   const brief = {
     gameweek: { id: 4 },
     fixturesByDay: [
@@ -280,8 +280,7 @@ test('getCachedAiBrief serverer cachet tekst uansett alder, etterkontrollert', a
     clock += 48 * 60 * 60_000; // to døgn senere: for gammel for generate()
 
     const entry = await getCachedAiBrief(brief);
-    assert.ok(entry, 'gammel tekst skal fortsatt serveres');
-    assert.equal(entry.text, 'Ellers er alt som normalt.', 'sanitizeBriefText er kjørt');
+    assert.equal(entry, null, 'uverifisert gammel tekst skal skjules');
   } finally {
     ai._setClient(null);
     ai._setNow(null);

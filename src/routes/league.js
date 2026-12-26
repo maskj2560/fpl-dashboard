@@ -3,7 +3,8 @@ import config from '../config.js';
 import { getBootstrap, getEntry, getLeagueStandings } from '../services/fplClient.js';
 import { byId } from '../services/analysis.js';
 import { formatNumber, formatSigned, formatDateTime } from '../services/format.js';
-import { globalStandings, resolveLeagueIds } from '../services/leagues.js';
+import { globalStandings, resolveLeagueIds, rivalScope } from '../services/leagues.js';
+import { seasonOf } from '../services/season.js';
 import { assembleLeagueInsights } from '../services/league-insights.js';
 import { getLeagueReport } from '../services/notify.js';
 
@@ -19,25 +20,26 @@ router.get('/', async (req, res, next) => {
       getEntry(config.fplTeamId).catch(() => null),
     ]);
     const leagueIds = await resolveLeagueIds();
-    const leagues = await Promise.all(leagueIds.map((id) => getLeagueStandings(id)));
-
-    // All innsikt (rival-radar, graf, kaptein-liga) bygges for FØRSTE liga;
-    // tabellene over viser fortsatt alle. Rival velges med ?rival=<entryId>.
-    const insights = leagueIds.length
+    const pages = await Promise.all(leagueIds.map(id => getLeagueStandings(id).catch(() => null)));
+    const leagues = pages.filter(Boolean);
+    const requested = Number(req.query.league);
+    const selectedLeagueId = leagues.find(l => l.league.id === requested)?.league.id ?? leagues[0]?.league.id ?? null;
+    const insights = selectedLeagueId
       ? await assembleLeagueInsights({
-          leagueId: leagueIds[0],
+          leagueId: selectedLeagueId,
           requestedRival: Number(req.query.rival) || null,
-        })
+        }).catch(() => null)
       : null;
 
     res.renderPage('league', {
       title: 'Miniligaer',
-      leagues,
+      leagues, selectedLeagueId, leagueErrors: leagueIds.length - leagues.length,
       // «Dine plasseringer» (v1.14.0): de globale ligaene resolveLeagueIds siler bort.
       standingsGlobal: globalStandings(entry),
       insights,
-      report: getLeagueReport(),
+      report: selectedLeagueId === leagueIds[0] ? getLeagueReport(selectedLeagueId) : null,
       myEntry: config.fplTeamId,
+      rivalScope: rivalScope(seasonOf(bootstrap), config.fplTeamId, selectedLeagueId),
       rivalEntry: insights?.rivalEntry ?? null,
       teamsById: byId(bootstrap.teams),
       formatNumber,

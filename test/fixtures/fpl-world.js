@@ -288,6 +288,8 @@ export function buildWorld({ now = Date.now() } = {}) {
   const fixtures = buildFixtures(now);
 
   const bootstrap = {
+    season: '2026/27',
+    fixturesComplete: true,
     events,
     teams,
     elements,
@@ -452,7 +454,7 @@ export function serveWorld(world, { realFetch = globalThis.fetch } = {}) {
   const table = [
     [/^bootstrap-static\/$/, () => world.bootstrap],
     [/^fixtures\/(\?event=(\d+))?$/, (m) => (m[2] ? world.fixtures.filter((f) => f.event === Number(m[2])) : world.fixtures)],
-    [/^element-summary\/(\d+)\/$/, (m) => (Number(m[1]) <= 80 ? world.elementSummary(Number(m[1])) : null)],
+    [/^element-summary\/(\d+)\/$/, (m) => (world.bootstrap.elements.some((el) => el.id === Number(m[1])) ? world.elementSummary(Number(m[1])) : null)],
     [/^entry\/(\d+)\/$/, (m) => (Number(m[1]) === world.entry.id ? world.entry : null)],
     [/^entry\/(\d+)\/history\/$/, (m) => world.history[m[1]] ?? null],
     [/^entry\/(\d+)\/transfers\/$/, (m) => (Number(m[1]) === world.entry.id ? world.transfers : [])],

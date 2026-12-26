@@ -22,6 +22,7 @@ import {
 
 // Mocker global fetch — ingen nettverkskall i tester.
 const originalFetch = globalThis.fetch;
+const bootstrap = { events: [{ id: 1 }], teams: [{ id: 1 }], elements: [{ id: 1 }] };
 let fetchCalls;
 
 function mockFetch(handler) {
@@ -49,18 +50,18 @@ afterEach(() => {
 });
 
 test('vellykket kall returnerer data og sender nettleser-User-Agent', async () => {
-  mockFetch(() => jsonResponse({ events: [] }));
+  mockFetch(() => jsonResponse(bootstrap));
 
   const data = await getBootstrap();
 
-  assert.deepEqual(data, { events: [] });
+  assert.deepEqual(data, bootstrap);
   assert.equal(fetchCalls.length, 1);
   assert.match(fetchCalls[0].url, /bootstrap-static\/$/);
   assert.match(fetchCalls[0].opts.headers['User-Agent'], /Mozilla/);
 });
 
 test('andre kall innenfor TTL serveres fra cache uten nytt fetch', async () => {
-  mockFetch(() => jsonResponse({ events: [] }));
+  mockFetch(() => jsonResponse(bootstrap));
 
   await getBootstrap();
   await getBootstrap();
@@ -99,11 +100,11 @@ test('404 kaster FplError uten retry', async () => {
 });
 
 test('500 retryes og lykkes på andre forsøk', async () => {
-  mockFetch((n) => (n === 1 ? jsonResponse('', 500) : jsonResponse({ ok: true })));
+  mockFetch((n) => (n === 1 ? jsonResponse('', 500) : jsonResponse({ elements: [], ok: true })));
 
   const data = await getLive(3);
 
-  assert.deepEqual(data, { ok: true });
+  assert.deepEqual(data, { elements: [], ok: true });
   assert.equal(fetchCalls.length, 2);
 });
 
@@ -185,7 +186,7 @@ test('getLive etter getLiveHistoric på samme runde revaliderer etter 1 min (egn
 // ---- v1.3.6: gameUpdating-flagget er tidsstemplet ------------------------
 
 test('getPicks etter getPicksHistoric på samme runde revaliderer etter 5 min (egne nøkler)', async () => {
-  mockFetch(() => jsonResponse({ picks: [{ element: 10 }] }));
+  mockFetch(() => jsonResponse({ picks: [{ element: 10, position: 1 }] }));
   let clock = 1_000_000;
   _setNow(() => clock);
   try {
@@ -249,7 +250,7 @@ test('getDreamTeam henter dream-team/{gw}/ og cacher 6 t', async () => {
 });
 
 test('getDreamTeam deler ikke nøkkel med live', async () => {
-  mockFetch(() => jsonResponse({ team: [] }));
+  mockFetch(n => jsonResponse(n === 1 ? { team: [] } : { elements: [] }));
 
   await getDreamTeam(3);
   await getLive(3); // egen nøkkel → må gi et nytt kall
@@ -330,7 +331,7 @@ test('en vellykket henting nullstiller gameUpdating med en gang', async () => {
     assert.equal(isGameUpdating(), true);
 
     clear();
-    mockFetch(() => jsonResponse({ events: [] }));
+    mockFetch(() => jsonResponse(bootstrap));
     await getBootstrap();
     assert.equal(isGameUpdating(), false);
   } finally {
@@ -353,7 +354,7 @@ test('staleInfo: 30 min gammel bootstrap er innenfor taket', async () => {
   _setNow(() => t);
   _setFplNow(() => t);
   try {
-    mockFetch(() => jsonResponse({ events: [] }));
+    mockFetch(() => jsonResponse(bootstrap));
     await getBootstrap();
     t += 30 * 60_000;
 
@@ -371,7 +372,7 @@ test('staleInfo: 61 min gammel bootstrap er for gammel', async () => {
   _setNow(() => t);
   _setFplNow(() => t);
   try {
-    mockFetch(() => jsonResponse({ events: [] }));
+    mockFetch(() => jsonResponse(bootstrap));
     await getBootstrap();
     t += 61 * 60_000;
 

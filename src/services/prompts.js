@@ -1,3 +1,36 @@
+// Modellen prioriterer blant komplette, kontrollerte forklaringer.
+// Tall, navn og betingelser gjengis alltid fra kildene på serveren.
+export function selectionPrompt(context, choices) {
+  return [context, '', 'Prioriter inntil tre av punktene under for manageren. Hvert bytte er et separat alternativ.',
+    ...choices.map((line,i) => (i+1) + '. ' + line),
+    'Svar kun med en JSON-liste med punktnumre, uten andre tegn.'].join('\n');
+}
+
+export function selectedFacts(reply, choices) {
+  if (!reply?.text) return null;
+  try {
+    const ids = JSON.parse(reply.text);
+    if (!Array.isArray(ids) || !ids.length || ids.length > 3 || new Set(ids).size !== ids.length ||
+      !ids.every(i => Number.isInteger(i) && i >= 1 && i <= choices.length)) return null;
+    return { text: ids.map(i => choices[i-1]).join('\n\n'), generatedAt: reply.generatedAt };
+  } catch {
+    return null;
+  }
+}
+
+export function recommendationFacts(mine) {
+  if (!mine) return [];
+  const facts = mine.captains.filter(c => c.player.status === 'a').map(c =>
+    '**' + c.player.web_name + '** er kapteinskandidat. ' + c.reasons.join(' · '));
+  for (const t of mine.transfers) {
+    for (const k of t.inn.filter(k => !k.conditional)) {
+      facts.push('Vurder **' + t.out.player.web_name + '** ut for **' + k.player.web_name +
+        '**. ' + t.out.reasons.join(' · ') + '. Pris £' + formatPrice(k.player.now_cost) +
+        ' mill. av £' + formatPrice(k.budget) + ' mill. tilgjengelig ved salg. Sjekk eventuelt poengtrekk.');
+    }
+  }
+  return facts;
+}
 // Rene promptbyggere for AI-funksjonene. Ingen nettverkskall her.
 import { formatPrice } from './analysis.js';
 
@@ -8,7 +41,7 @@ export function buildBriefPrompt(brief) {
     '',
     'Skadenytt (høyt eide spillere):',
     ...(brief.injuries.length
-      ? brief.injuries.map((i) => `- ${i.name} (${i.team}, eid ${i.ownership} %): ${i.news}`)
+      ? brief.injuries.map((i) => `- ${i.name} (${i.team}, eid ${i.ownership} %): ${i.detail ?? i.news}`)
       : ['- Ingen høyt eide spillere er flagget.']),
     '',
     // FPL publiserer ingen målt kapteinsandel — lista er høyt eide spillere
@@ -28,7 +61,7 @@ export function buildBriefPrompt(brief) {
   ];
   if (brief.mine) {
     parts.push('', 'Mine kapteinskandidater:', ...brief.mine.captains.map((c) => `- ${c.player.web_name}: ${c.reasons.join('; ')}`));
-    parts.push('', 'Mine mulige bytter:', ...brief.mine.transfers.map((t) => `- Ut: ${t.out.player.web_name} (${t.out.reasons.join('; ')}). Inn-kandidater: ${t.inn.map((k) => k.player.web_name).join(', ') || 'ingen'}`));
+    parts.push('', 'Mine mulige bytter:', ...brief.mine.transfers.map((t) => `- Ut: ${t.out.player.web_name} (${t.out.reasons.join('; ')}). Inn-kandidater: ${t.inn.filter(k => !k.conditional).map((k) => k.player.web_name).join(', ') || 'ingen'}`));
   }
   parts.push(
     '',
@@ -126,10 +159,11 @@ export function buildAdvicePrompt({
   transfers = [],
 }) {
   const opponentText = (opponents) =>
-    opponents.length
+    opponents == null ? 'kamp uavklart' : opponents.length
       ? opponents.map((o) => `mot ${o.team} (${o.home ? 'hjemme' : 'borte'}, FDR ${o.fdr})`).join(' og ')
       : 'ingen kamp';
   const injuryNote = (p) => {
+    if (p.statusDetail) return ' — ' + p.statusDetail;
     if (p.status === 'a' && (p.chance == null || p.chance >= 100)) return '';
     const cause = p.news?.trim() || 'skadet/usikker';
     const chance = p.chance != null ? ` (spillesjanse ${p.chance} %)` : '';

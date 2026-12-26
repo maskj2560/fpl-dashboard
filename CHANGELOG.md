@@ -7,6 +7,24 @@ og prosjektet følger [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- Lenke til marsk.no i menyen på alle sider med felles navigasjon.
+- Isolert [lokal prøve](scripts/preview/README.md) og en [fiktiv uke](scripts/preview/WEEK.md) fra første lagvalg til avsluttet runde.
+- [Datagrunnlag](docs/DATAGRUNNLAG.md) med kilder, forbehold og regneeksempler.
+
+### Changed
+
+- Ny mobiltilpasset navigasjon, lyse og mørke farger og oppdatert appikon. Forsiden prioriterer runde, frist og valg for eget lag.
+- Lag og brief skiller publisert oppstilling fra beregnet tropp. Spillerkort, liga, innsikt og nyheter viser tydeligere når grunnlaget mangler.
+- Live skiller rapporterte poeng fra bonusanslag. Bytteplaner knyttes til lag og sesong. Eldre planer uten slik kobling holdes utenfor sammenligningen.
+- Valgfri AI prioriterer kontrollerte punkter i brief, lagråd, byttekommentar og ligarapport.
+
+### Fixed
+
+- Hindret dobbelttelling av bonus og byttetrekk. Ufullstendige kilder kan gi ukjent verdi i stedet for null.
+- Frakoblet-siden kan prøve den opprinnelige adressen igjen. Tjenestearbeideren begrenser lagring til denne siden og kjente versjonerte filer.
+
 ## [1.15.0] - 2026-09-07
 
 «Kostnadskontroll» på `feat/ai-cache-kostnad-v1150`: sjekkpunkt D remålt fra

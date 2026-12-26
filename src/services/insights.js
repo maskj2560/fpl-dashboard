@@ -1,3 +1,4 @@
+import { checked, RULES, decimal, seasonOf, completePicks } from './season.js';
 // Sesonginnsikt (v1.7.0): rene analysefunksjoner for /innsikt —
 // benkesløsing, kapteinsfasit, flaksbarometer og rundens XI.
 // Nettverkskall skjer kun i assembleInsights, og kun via fplClient.
@@ -12,23 +13,20 @@ import config from '../config.js';
 import { resolvedGw } from './analysis.js';
 import { formatNumber } from './format.js';
 import { effectiveCaptain, _mapLimit, chipLabel } from './league-insights.js';
-import { getBootstrap, getPicksHistoric, getLiveHistoric, getDreamTeam, getEntryHistory } from './fplClient.js';
+import { getBootstrap, getLive, getPicks, getPicksHistoric, getLiveHistoric, getDreamTeam, getEntryHistory } from './fplClient.js';
 
 /**
  * Lovlige formasjoner som [forsvar, midtbane, spiss]. Utledet av FPLs
  * regler (1 keeper, 3–5 forsvar, 2–5 midtbanespillere, 1–3 spisser,
  * elleve totalt) — samme regelsett som autosub-sjekken i baseline.js.
  */
-export const FORMATIONS = [
-  [3, 4, 3],
-  [3, 5, 2],
-  [4, 3, 3],
-  [4, 4, 2],
-  [4, 5, 1],
-  [5, 2, 3],
-  [5, 3, 2],
-  [5, 4, 1],
-];
+export const FORMATIONS = [];
+for (let d = RULES.minimum[1]; d <= RULES.squad[1]; d++) {
+  for (let m = RULES.minimum[2]; m <= RULES.squad[2]; m++) {
+    const f = RULES.starters - 1 - d - m;
+    if (f >= RULES.minimum[3] && f <= RULES.squad[3]) FORMATIONS.push([d,m,f]);
+  }
+}
 
 /**
  * Beste lovlige start-XI av de femten: topp keeper pluss den formasjonen
@@ -63,7 +61,7 @@ export function optimalXi({ squadIds, typeOf, pts }) {
 /** Råpoeng per spiller-id fra et live-svar. */
 export function livePointsMap(live) {
   const map = new Map();
-  for (const e of live?.elements ?? []) map.set(e.id, e.stats?.total_points ?? 0);
+  for (const e of live?.elements ?? []) map.set(e.id, e.stats?.total_points ?? null);
   return map;
 }
 
@@ -71,13 +69,13 @@ export function livePointsMap(live) {
  * De elleve som faktisk spilte: picks med `multiplier > 0`. FPL
  * re-sorterer picks etter autosub (målt 31. aug: innbytteren flyttes opp
  * med multiplier 1), så multiplier er fasiten — ikke posisjonen.
- * Guard: færre enn elleve treff (framtidig API-endring) → posisjon 1–11.
+ * Posisjoner er bare reservegrunnlag når faktorene ikke er publisert.
  * Bench Boost gir femten treff, og det er riktig: hele troppen spilte.
  */
 export function actualXiIds(picks) {
   const rows = picks?.picks ?? [];
   const played = rows.filter((p) => (p.multiplier ?? 0) > 0);
-  if (played.length >= 11) return played.map((p) => p.element);
+  if (rows.every(p => Number.isInteger(p.multiplier))) return played.map((p) => p.element);
   return rows.filter((p) => (p.position ?? 99) <= 11).map((p) => p.element);
 }
 
@@ -99,7 +97,8 @@ export function buildBenchReport({ picksByGw, liveByGw, elementsById, gws }) {
     if (!picks?.picks?.length || !live) continue;
 
     const points = livePointsMap(live);
-    const pts = (id) => points.get(id) ?? 0;
+    if (picks.picks.some(p => !Number.isFinite(points.get(p.element)))) continue;
+    const pts = (id) => points.get(id);
     const squadIds = picks.picks.map((p) => p.element);
     const chip = chipLabel(picks.active_chip);
     const bb = picks.active_chip === 'bboost';
@@ -154,7 +153,8 @@ export function buildCaptainAudit({ picksByGw, liveByGw, eventsById, elementsByI
     if (!picks?.picks?.length || !live || !cap) continue;
 
     const points = livePointsMap(live);
-    const pts = (id) => points.get(id) ?? 0;
+    if (picks.picks.some(p => !Number.isFinite(points.get(p.element)))) continue;
+    const pts = (id) => points.get(id);
     const capPoints = pts(cap.element);
 
     let bestId = null;
@@ -162,7 +162,7 @@ export function buildCaptainAudit({ picksByGw, liveByGw, eventsById, elementsByI
     const squadBest = { name: nameOf(bestId), points: pts(bestId), hit: capPoints === pts(bestId) };
 
     const mostCaptained = eventsById?.get(gw)?.most_captained;
-    const global = Number.isFinite(mostCaptained)
+    const global = Number.isFinite(mostCaptained) && Number.isFinite(pts(mostCaptained))
       ? { name: nameOf(mostCaptained), points: pts(mostCaptained), hit: capPoints >= pts(mostCaptained) }
       : null;
 
@@ -261,19 +261,19 @@ export function gwsAllPlayed({ picksByGw, liveByGw, gws }) {
  * `extras.captainRows` (buildCaptainAudit) og `extras.allPlayedGws`.
  */
 export function buildBadges({ current = [], past = [], chips = [], extras = {} } = {}) {
-  const rows = (current ?? []).filter((r) => r && Number.isFinite(r.event));
+  const rows = (current ?? []).filter(r => r && Number.isFinite(r.event)).sort((a,b) => a.event - b.event);
   const chipByEvent = new Map((chips ?? []).map((c) => [c.event, c.name]));
   const found = {};
 
   let best = null;
-  for (const r of rows) if (best === null || (r.points ?? 0) > (best.points ?? 0)) best = r;
+  for (const r of rows) if (Number.isFinite(r.points) && (best === null || r.points > best.points)) best = r;
   if (best) found['beste-runde'] = { gw: best.event, detail: `Runde ${best.event} · ${best.points} p` };
 
   let streak = 0;
   for (let i = 1; i < rows.length; i++) {
     const prev = rows[i - 1].overall_rank;
     const cur = rows[i].overall_rank;
-    streak = prev != null && cur != null && cur < prev ? streak + 1 : 0;
+    streak = rows[i].event === rows[i-1].event + 1 && prev != null && cur != null && cur < prev ? streak + 1 : 0;
     if (streak === 3 && !found['tre-gronne']) {
       found['tre-gronne'] = { gw: rows[i].event, detail: `Runde ${rows[i - 2].event}–${rows[i].event}` };
     }
@@ -298,7 +298,10 @@ export function buildBadges({ current = [], past = [], chips = [], extras = {} }
   if (emptyBench) found['null-benk'] = { gw: emptyBench.event, detail: 'Alle poengene på banen' };
 
   let hits = 0;
+  let previousGw;
   for (const c of extras?.captainRows ?? []) {
+    if (previousGw + 1 !== c.gw) hits = 0;
+    previousGw = c.gw;
     hits = c?.squadBest?.hit ? hits + 1 : 0;
     if (hits === 3 && !found.kapteinsrekke) found.kapteinsrekke = { gw: c.gw, detail: 'Tre treff på rad' };
   }
@@ -316,14 +319,8 @@ export function buildBadges({ current = [], past = [], chips = [], extras = {} }
 }
 
 /** Poengverdien av et mål per posisjon: keeper/forsvar 6, midtbane 5, spiss 4. */
-const GOAL_VALUE = { 1: 6, 2: 6, 3: 5, 4: 4 };
-
-/** xG-feltene kommer som strenger («1.47»). Ugyldig eller manglende → 0. */
-const num = (v) => {
-  const n = parseFloat(v);
-  return Number.isFinite(n) ? n : 0;
-};
-
+const GOAL_VALUE = Object.fromEntries(RULES.goals.map((points,i) => [i+1,points]));
+const num = decimal;
 const round1 = (n) => Math.round(n * 10) / 10;
 
 /**
@@ -350,7 +347,8 @@ export function buildLuckMeter({ picksByGw, liveByGw, elementsById, teamsById, g
     const map = new Map();
     for (const e of live.elements ?? []) {
       const s = e.stats ?? {};
-      if (s.expected_goals !== undefined || s.expected_assists !== undefined) sawExpected = true;
+      if ([s.goals_scored, s.assists, s.expected_goals, s.expected_assists].some(value => num(value) == null)) continue;
+      sawExpected = true;
       map.set(e.id, {
         goals: num(s.goals_scored),
         xg: num(s.expected_goals),
@@ -374,7 +372,7 @@ export function buildLuckMeter({ picksByGw, liveByGw, elementsById, teamsById, g
   for (const gw of gws ?? []) {
     const picks = picksByGw?.get(gw);
     const stats = statsByGw.get(gw);
-    if (!picks?.picks?.length || !stats) continue;
+    if (!picks?.picks?.length || !stats || actualXiIds(picks).some(id => !stats.has(id))) continue;
     lastPicks = picks;
 
     let sum = 0;
@@ -384,7 +382,7 @@ export function buildLuckMeter({ picksByGw, liveByGw, elementsById, teamsById, g
   }
   if (rows.length === 0) return null;
 
-  const players = (lastPicks?.picks ?? []).map((p) => {
+  const players = (lastPicks?.picks ?? []).filter(p => (gws ?? []).every(gw => statsByGw.get(gw)?.has(p.element))).map((p) => {
     const id = p.element;
     const agg = { goals: 0, xg: 0, assists: 0, xa: 0, luck: 0 };
     for (const stats of statsByGw.values()) {
@@ -538,32 +536,41 @@ export async function assembleInsights({ teamId = config.fplTeamId } = {}) {
   const base = {
     gw: resolvedGw(events),
     finishedCount: gws.length,
+    coverage: { observed: 0, expected: gws.length, missing: [...gws] },
+    unchecked: gws.filter(g => !checked(eventsById.get(g))),
     bench: null,
     captains: null,
     luck: null,
     dreamTeam: null,
-    career: badgeInput ? buildCareer({ ...badgeInput, seasonLabel: seasonLabelFrom(events) }) : null,
+    career: badgeInput ? buildCareer({ ...badgeInput, seasonLabel: seasonOf(bootstrap) }) : null,
     badges: badgeInput ? buildBadges(badgeInput) : null,
   };
   if (gws.length === 0) return base;
 
-  const liveRows = await _mapLimit(gws, 8, async (g) => [g, await getLiveHistoric(g)]);
+  const liveRows = await _mapLimit(gws, 8, async g => [g, await (checked(eventsById.get(g)) ? getLiveHistoric(g) : getLive(g)).catch(() => null)]);
   const picksRows = await _mapLimit(gws, 8, async (g) => {
     try {
-      return [g, await getPicksHistoric(teamId, g)];
+      return [g, await (checked(eventsById.get(g)) ? getPicksHistoric(teamId, g) : getPicks(teamId, g))];
     } catch {
       return [g, null]; // 404 o.l.: laget fantes ikke den runden
     }
   });
   const liveByGw = new Map(liveRows);
-  const picksByGw = new Map(picksRows);
+  const picksByGw = new Map(picksRows.filter(([,picks]) => completePicks(picks)));
   const lastGw = gws.at(-1);
 
-  base.bench = await softNull(() => buildBenchReport({ picksByGw, liveByGw, elementsById, gws }));
+  base.coverage.missing = gws.filter(g => {
+    const picks = picksByGw.get(g)?.picks;
+    const points = livePointsMap(liveByGw.get(g));
+    return !picks?.length || picks.some(p => !Number.isFinite(points.get(p.element)));
+  });
+  base.coverage.observed = gws.length - base.coverage.missing.length;
+  const verified = seasonOf(bootstrap) === RULES.season;
+  if (verified) base.bench = await softNull(() => buildBenchReport({ picksByGw, liveByGw, elementsById, gws }));
   base.captains = await softNull(() =>
     buildCaptainAudit({ picksByGw, liveByGw, eventsById, elementsById, teamsById, gws }),
   );
-  base.luck = await softNull(() => buildLuckMeter({ picksByGw, liveByGw, elementsById, teamsById, gws }));
+  if (verified) base.luck = await softNull(() => buildLuckMeter({ picksByGw, liveByGw, elementsById, teamsById, gws }));
   base.dreamTeam = await softNull(async () =>
     buildDreamTeamSection({
       dreamTeam: await getDreamTeam(lastGw),

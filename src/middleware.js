@@ -118,9 +118,8 @@ export const FONT_VERSION = '1';
 export const IMG_VERSION = '2627';
 
 // PWA-ikonene og manifestet (v1.12.0): `?v=<ICON_VERSION>` i layout.ejs og
-// manifest.webmanifest. Bumpes i samme commit som `npm run make-icons`
-// endrer ikonene — se DEPLOY.md.
-export const ICON_VERSION = '1';
+// manifest.webmanifest. Bumpes når manifestet eller ikonene endres — se DEPLOY.md.
+export const ICON_VERSION = '3';
 
 /**
  * Cache-Control for statiske filer. Kun versjonsstrenger vi selv serverer nå
@@ -173,7 +172,7 @@ export function createErrorHandler({ version, assetVersion, startedAt }) {
       }
       res.status(updating ? 503 : 500).json({
         error: updating
-          ? 'FPL-API-et oppdateres — prøv igjen om noen minutter.'
+          ? 'Vi får ikke hentet FPL-data nå. Prøv igjen om noen minutter.'
           : 'Noe gikk galt.',
       });
       return;
@@ -183,8 +182,8 @@ export function createErrorHandler({ version, assetVersion, startedAt }) {
     const locals = updating
       ? {
           code: 503,
-          heading: 'FPL oppdaterer spillet',
-          message: 'Dataene er ikke tilgjengelige riktig ennå — prøv igjen om noen minutter.',
+          heading: 'Vi får ikke hentet FPL-data nå',
+          message: 'Prøv igjen om noen minutter.',
         }
       : clientError
         ? { code: status, heading: 'Ugyldig forespørsel', message: null }

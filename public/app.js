@@ -9,6 +9,25 @@ function escapeHtml(s) {
     .replace(/'/g, '&#39;');
 }
 
+// Synkron med services/display.js. Visning og rå sortering har ulike krav.
+const display = (() => {
+  const tenths = new Intl.NumberFormat('nb-NO', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const formatter = new Intl.NumberFormat('nb-NO');
+  const decimal = value => typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value.trim())
+    ? Number(value) : value;
+  const format = (n, fmt) => Number.isFinite(n) ? fmt.format(n) : '–';
+  const number = value => format(decimal(value), formatter);
+  const one = value => format(decimal(value), tenths);
+  const price = value => Number.isInteger(value) ? one(value / 10) : '–';
+  function signed(value) {
+    const n = decimal(value);
+    if (!Number.isFinite(n)) return '–';
+    const delta = Math.round(n * 10) / 10;
+    return (delta < 0 ? '−' : delta > 0 ? '+' : '') + number(Math.abs(delta));
+  }
+  return { number, one, price, signed, decimal };
+})();
+
 // Sortering (v1.7.1): delt av spillertabellen og live-tabellen.
 // 'num' tolker cellen som tall (ikke-tall teller som 0), 'text' bruker norsk locale.
 function compareCells(av, bv, type) {
@@ -19,6 +38,16 @@ function compareCells(av, bv, type) {
 
 // Filterfasiten for spillertabellen: alle aktive filtre må treffe raden.
 // ds er radens dataset (name/pos/team/price/status), f de valgte filtrene.
+function sortCellDirection(av, bv, type, dir) {
+  if (type === 'num') {
+    const known = value => Number.isFinite(display.decimal(value));
+    if (known(av) !== known(bv)) return known(av) ? -1 : 1;
+    if (!known(av)) return 0;
+  }
+  const cmp = compareCells(av, bv, type);
+  return dir === 'descending' ? -cmp : cmp;
+}
+
 function rowMatchesFilters(ds, f) {
   return (
     (!f.q || ds.name.includes(f.q)) &&
@@ -54,23 +83,28 @@ function nyhetsLinje(d) {
 
 function playerCardHtml(d, shirtHtml) {
   const e = escapeHtml;
+  const n = value => e(display.number(value));
+  const price = value => Number.isFinite(display.decimal(value)) ? '£' + display.one(value) + ' mill.' : 'Ukjent pris';
   const stat = (navn, verdi, stor) =>
     '<div class="kort-stat' + (stor ? ' kort-stat--stor' : '') + '"><span class="kort-stat-navn">' + e(navn) +
     '</span><span class="kort-stat-val">' + e(verdi) + '</span></div>';
 
-  // Navnet står i modaltittelen (Modul 9 setter den) — det gjentas ikke her.
-  let html = '<div class="kort-topp">' + (shirtHtml || '') +
+  // Fullt navn står i tittelen. Ta med radnavnet når det ikke finnes der.
+  let html = d.sources?.some(source => source.stale || source.error)
+    ? '<p class="source-warning">Spillerkortet har eldre eller ufullstendige data. Se kildene nedenfor.</p>' : '';
+  html += '<div class="kort-topp">' + (shirtHtml || '') +
     '<div>' +
-    '<p class="dim">' + e((d.lag && d.lag.navn) || '–') + ' · ' + e(d.posisjon) +
-    ' · £' + e(d.pris) + 'm</p>' +
-    '<p><span class="status status-' + e(d.status) + '">' + e(d.statusTekst) + '</span>' +
-    (d.spillesjanse == null ? '' : ' <span class="dim">' + e(d.spillesjanse) + ' % sjanse</span>') +
+    (d.navn && d.fulltNavn && !d.fulltNavn.includes(d.navn) ? '<strong>' + e(d.navn) + '</strong>' : '') +
+    '<p class="dim">' + e(d.lag?.navn || 'Ukjent klubb') + ' · ' + e(d.posisjon ?? 'Ukjent posisjon') +
+    ' · ' + e(price(d.pris)) + '</p>' +
+    '<p><span class="status status-' + e(d.statusKode ?? d.status) + '">' + e(d.statusTekst ?? 'Ukjent status') + '</span>' +
+    (d.spillesjanse == null || d.motstrid ? '' : ' <span class="dim">' + e(d.spillesjanse) + ' % sjanse</span>') +
     '</p>' + nyhetsLinje(d) +
     '</div></div>';
 
   // Rank blant spillerne på samme posisjon (v1.14.0) — «nr. 4 av alle
   // midtbaner på form» er billigere å lese enn å sortere seg fram til det.
-  if (d.rangering) {
+  if (d.rangering?.form.nr != null) {
     const r = d.rangering;
     const deler = [
       'Form nr. ' + e(r.form.nr) + ' av ' + e(r.form.av) + ' ' + e(r.posisjonFlertall),
@@ -82,24 +116,24 @@ function playerCardHtml(d, shirtHtml) {
   }
 
   html += '<div class="kort-stats kort-stats--primar">' +
-    stat('Form', d.form, true) + stat('Poeng', d.totalPoeng, true) +
-    stat('P/K', d.poengPerKamp, true) + '</div>' +
+    stat('Form', display.one(d.form), true) + stat('Poeng', display.number(d.totalPoeng), true) +
+    stat('Per kamp', display.one(d.poengPerKamp), true) + '</div>' +
     '<div class="kort-stats">' +
-    stat('Eid %', d.eid) + stat('xG', d.xg) + stat('xA', d.xa) +
-    stat('Minutter', d.minutter) + '</div>';
+    stat('Eierandel (%)', display.one(d.eid)) + stat('xG', display.number(d.xg)) +
+    stat('xA', display.number(d.xa)) + stat('Minutter', display.number(d.minutter)) + '</div>';
 
   // Statraden som faktisk sier noe om posisjonen (v1.14.0). 0 vises — det er
   // en ekte verdi, ikke manglende data.
   if (d.stats && d.stats.length > 0) {
-    html += '<div class="kort-stats">' + d.stats.map((s) => stat(s.navn, s.verdi)).join('') + '</div>';
+    html += '<div class="kort-stats">' + d.stats.map((s) => stat(s.navn, display.number(s.verdi))).join('') + '</div>';
   }
 
   // Forsvarsbidrag (v1.14.0): poenggivende fra 2025/26 — 2 p ved 10 (forsvar)
   // eller 12 (midt, spiss) i én kamp. Vises bare når spilleren faktisk har noe.
   if (d.forsvar && d.forsvar.dc > 0) {
     html += '<p class="kort-dc">Forsvarsbidrag <strong>' + e(d.forsvar.dc) + '</strong> ' +
-      '<span class="dim">(CBI ' + e(d.forsvar.cbi) + ' · Rec ' + e(d.forsvar.rec) +
-      ' · Tk ' + e(d.forsvar.tk) + ') · ' + e(d.forsvar.per90) + ' per 90</span></p>' +
+      '<span class="dim">(CBI ' + n(d.forsvar.cbi) + ' · Rec ' + n(d.forsvar.rec) +
+      ' · Tk ' + n(d.forsvar.tk) + ') · ' + n(d.forsvar.per90) + ' per 90</span></p>' +
       '<p class="hint">Gir 2 poeng i en kamp med 10 bidrag (forsvarere) eller 12 (midtbane og spisser).</p>';
   }
 
@@ -118,7 +152,7 @@ function playerCardHtml(d, shirtHtml) {
       '</ul>';
   }
 
-  html += '<h3>Siste kamper</h3>';
+  html += '<details><summary><h3>Siste kamper</h3></summary>';
   if (d.sisteKamper.length === 0) {
     html += '<p class="empty">Ingen spilte kamper ennå.</p>';
   } else {
@@ -127,46 +161,64 @@ function playerCardHtml(d, shirtHtml) {
       '<th class="num">Mål</th><th class="num">A</th><th class="num">xG</th>' +
       '<th class="num">xA</th><th class="num">Bonus</th><th class="num">Pris</th></tr></thead><tbody>' +
       d.sisteKamper.map((k) =>
-        '<tr><td>' + e(k.runde) + '</td><td>' + e(k.motstander || '–') +
+        '<tr><td>' + n(k.runde) + '</td><td>' + e(k.motstander || '–') +
         (k.hjemme == null ? '' : ' <span class="dim">' + (k.hjemme ? 'H' : 'B') + '</span>') +
-        '</td><td class="num"><strong>' + e(k.poeng) + '</strong></td>' +
-        '<td class="num">' + e(k.minutter) + '</td><td class="num">' + e(k.mal) + '</td>' +
-        '<td class="num">' + e(k.assists) + '</td><td class="num">' + e(k.xg) + '</td>' +
-        '<td class="num">' + e(k.xa) + '</td><td class="num">' + e(k.bonus) + '</td>' +
-        '<td class="num">' + (k.pris == null ? '–' : '£' + e(k.pris) + 'm') + '</td></tr>').join('') +
+        '</td><td class="num"><strong>' + n(k.poeng) + '</strong></td>' +
+        '<td class="num">' + n(k.minutter) + '</td><td class="num">' + n(k.mal) + '</td>' +
+        '<td class="num">' + n(k.assists) + '</td><td class="num">' + n(k.xg) + '</td>' +
+        '<td class="num">' + n(k.xa) + '</td><td class="num">' + n(k.bonus) + '</td>' +
+        '<td class="num">' + (k.pris == null ? '–' : e(price(k.pris))) + '</td></tr>').join('') +
       '</tbody></table></div>';
   }
 
   // Tidligere sesonger (v1.14.0): history_past lå i element-summary uten å bli
   // lest. Prisreisen start_cost → end_cost sier hvor markedet endte forrige år.
-  html += '<h3>Tidligere sesonger</h3>';
+  html += '</details><details><summary><h3>Tidligere sesonger</h3></summary>';
   if (!d.sesonger || d.sesonger.length === 0) {
-    html += '<p class="empty">Første sesong i Premier League.</p>';
+    html += '<p class="empty">Ingen sesonghistorikk registrert hos FPL.</p>';
   } else {
     html += '<div class="table-scroll"><table class="data"><caption class="sr-only">Tidligere sesonger</caption><thead><tr>' +
       '<th>Sesong</th><th class="num">P</th><th class="num">Min</th><th class="num">Mål</th>' +
       '<th class="num">A</th><th class="num">Nullere</th><th class="num">Bonus</th>' +
       '<th class="num">Pris</th></tr></thead><tbody>' +
       d.sesonger.map((s) =>
-        '<tr><td>' + e(s.sesong) + '</td><td class="num"><strong>' + e(s.poeng) + '</strong></td>' +
-        '<td class="num">' + e(s.minutter) + '</td><td class="num">' + e(s.mal) + '</td>' +
-        '<td class="num">' + e(s.assists) + '</td><td class="num">' + e(s.nullere) + '</td>' +
-        '<td class="num">' + e(s.bonus) + '</td><td class="num">' +
-        (s.prisStart == null ? '–' : e(s.prisStart) + ' → ' + e(s.prisSlutt)) +
+        '<tr><td>' + e(s.sesong) + '</td><td class="num"><strong>' + n(s.poeng) + '</strong></td>' +
+        '<td class="num">' + n(s.minutter) + '</td><td class="num">' + n(s.mal) + '</td>' +
+        '<td class="num">' + n(s.assists) + '</td><td class="num">' + n(s.nullere) + '</td>' +
+        '<td class="num">' + n(s.bonus) + '</td><td class="num">' +
+        (s.prisStart == null && s.prisSlutt == null ? '–' : e(display.one(s.prisStart) + ' → ' + display.one(s.prisSlutt))) +
         '</td></tr>').join('') +
       '</tbody></table></div>';
   }
 
-  html += '<h3>Neste kamper</h3>';
+  html += '</details><details open><summary><h3>Neste kamper</h3></summary>';
+  if (d.nextGw && (!d.scheduleComplete || d.nextMatches !== 1)) {
+    html += '<p class="source-warning">' + fixtureLabel(d.nextGw, d.nextMatches, d.scheduleComplete) + '</p>';
+  }
   if (d.kommende.length === 0) {
-    html += '<p class="empty">Ingen kamper er satt opp ennå.</p>';
+    html += '<p class="empty">Ingen kommende kamper å vise.</p>';
   } else {
     html += '<ul class="kort-kommende">' + d.kommende.map((k) =>
-      '<li><span class="dim">R' + e(k.runde) + '</span> ' +
+      '<li><span class="dim">R' + n(k.runde) + '</span> ' +
       '<span class="fdr fdr-' + e(k.fdr) + '">' + e(k.motstander || '–') + ' ' +
       (k.hjemme ? 'H' : 'B') + '</span></li>').join('') + '</ul>';
   }
 
+  html += '</details>';
+  const sources = d.sources ?? [];
+  if (sources.length) {
+    const time = new Intl.DateTimeFormat('nb-NO', {
+      dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Oslo',
+    });
+    html += '<details class="sources"><summary>Kilder og tidspunkt</summary><ul>' +
+      sources.map(source => {
+        const fetched = Date.parse(source.fetchedIso);
+        return '<li><strong>' + e(source.label) + '</strong>' +
+          (source.error ? 'Kunne ikke hente nye data. ' : '') +
+          (Number.isFinite(fetched)
+            ? (source.stale ? 'Eldre tall fra ' : 'Hentet ') + e(time.format(fetched)) : '') + '</li>';
+      }).join('') + '</ul></details>';
+  }
   return html;
 }
 
@@ -187,19 +239,18 @@ function explainText(explain) {
   if (!explain || explain.length === 0) return '';
   return explain
     .map(function (r) {
-      const poeng = (r.points < 0 ? '−' : '+') + Math.abs(r.points);
-      if (r.label === 'Minutter') return r.label + ' ' + r.value + '′ ' + poeng;
-      const antall = r.value > 1 && r.value !== r.points ? ' ×' + r.value : '';
+      const poeng = (r.points < 0 ? '−' : '+') + display.number(Math.abs(r.points));
+      if (r.label === 'Minutter') return r.label + ' ' + display.number(r.value) + '′ ' + poeng;
+      const antall = r.value > 1 && r.value !== r.points ? ' ×' + display.number(r.value) : '';
       return r.label + antall + ' ' + poeng;
     })
     .join(' · ');
 }
 
-function shirtHtmlFor(lagId, erKeeper) {
-  if (lagId == null || lagId === '') return '';
+function shirtTemplate(lagId, erKeeper) {
+  if (lagId == null || lagId === '') return null;
   const attr = erKeeper ? 'data-shirt-keeper' : 'data-shirt';
-  const tpl = document.querySelector('template[' + attr + '="' + lagId + '"]');
-  return tpl ? tpl.innerHTML : '';
+  return document.querySelector('template[' + attr + '="' + lagId + '"]');
 }
 
 const DUELL_RADER = [
@@ -213,7 +264,7 @@ const DUELL_RADER = [
   ['min', 'Minutter', 'hoy'],
   ['bonus', 'Bonus', 'hoy'],
   ['straffer', 'Straffer', 'rolle'],
-  ['hjorner', 'Hjørner/indirekte', 'rolle'],
+  ['hjorner', 'Hjørner / indirekte', 'rolle'],
   ['frispark', 'Direkte frispark', 'rolle'],
 ];
 
@@ -232,12 +283,17 @@ function duellLaas(bokser, antallValgte) {
   return full;
 }
 
+function deadlinePassed() {
+  return document.querySelector('[data-valid-until]')?.hidden === false;
+}
+
 function duelData(ds) {
   const rolle = (v) => (v === '' || v == null ? null : parseInt(v, 10));
   return {
     id: ds.id,
     navn: ds.navn,
     lag: ds.lag,
+    round: deadlinePassed() ? null : ds.round,
     // Lag-id-en peker på drakt-templaten som duell-hodet kloner.
     teamId: ds.team,
     pris: ds.price,
@@ -272,9 +328,9 @@ function duelWinners(a, b) {
       else winners[key] = av === bv ? null : (av < bv ? 'a' : 'b');
       continue;
     }
-    const an = parseFloat(av) || 0;
-    const bn = parseFloat(bv) || 0;
-    if (an === bn) winners[key] = null;
+    const an = display.decimal(av);
+    const bn = display.decimal(bv);
+    if (!Number.isFinite(an) || !Number.isFinite(bn) || an === bn) winners[key] = null;
     else if (regel === 'lav') winners[key] = an < bn ? 'a' : 'b';
     else winners[key] = an > bn ? 'a' : 'b';
   }
@@ -288,22 +344,24 @@ function duelWinners(a, b) {
  */
 function duelHtml(a, b, winners, shirtA, shirtB) {
   const e = escapeHtml;
-  const celle = (verdi, vant) => {
-    const tekst = e(verdi == null ? '–' : verdi);
+  const celle = (key, verdi, vant) => {
+    const formatted = ['pris', 'form', 'pk', 'eid'].includes(key) ? display.one(verdi) : display.number(verdi);
+    const tekst = e(formatted + (key === 'eid' && formatted !== '–' ? ' %' : ''));
     return '<td class="num">' + (vant ? '<strong class="accent">' + tekst + '</strong>' : tekst) + '</td>';
   };
   const hode = (d, shirtHtml) =>
-    '<th class="duell-hode-celle"><div class="duell-hode">' + (shirtHtml || '') +
+    '<th scope="col" class="duell-hode-celle"><div class="duell-hode">' + (shirtHtml || '') +
     '<span><span class="duell-hode-navn">' + e(d.navn) + '</span>' +
-    '<span class="duell-hode-lag">' + e(d.lag) + '</span></span></div></th>';
+    '<span class="duell-hode-lag">' + e(d.lag) + '</span>' +
+    (d.round ? '<span class="duell-hode-lag" data-expiring>' + e(d.round) + '</span>' : '') + '</span></div></th>';
 
-  return '<h2>Duell</h2><div class="table-scroll"><table class="data"><caption class="sr-only">Duell</caption><thead><tr>' +
-    '<th></th>' + hode(a, shirtA) + hode(b, shirtB) +
+  return '<h3 tabindex="-1">Sammenligning</h3><p class="dim">Sesongtall fra FPL. Form gjelder siste 30 dager. Pris i £ mill.</p><div class="table-scroll"><table class="data"><caption class="sr-only">Sammenligning</caption><thead><tr>' +
+    '<th scope="col">Mål</th>' + hode(a, shirtA) + hode(b, shirtB) +
     '</tr></thead><tbody>' +
     DUELL_RADER.map(([key, label]) =>
       '<tr><th scope="row">' + e(label) + '</th>' +
-      celle(a[key], winners[key] === 'a') +
-      celle(b[key], winners[key] === 'b') + '</tr>').join('') +
+      celle(key, a[key], winners[key] === 'a') +
+      celle(key, b[key], winners[key] === 'b') + '</tr>').join('') +
     '</tbody></table></div>';
 }
 
@@ -320,13 +378,7 @@ function rowLimit(matchCount, limit, showAll) {
 }
 
 function queryParam(qs, name) {
-  for (const part of String(qs).replace(/^\?/, '').split('&')) {
-    const i = part.indexOf('=');
-    if (i > 0 && decodeURIComponent(part.slice(0, i)) === name) {
-      return decodeURIComponent(part.slice(i + 1).replace(/\+/g, ' '));
-    }
-  }
-  return null;
+  return new URLSearchParams(qs).get(name);
 }
 
 // Live-polling: ett kall i minuttet mens kamper pågår, og et enkelt
@@ -352,21 +404,17 @@ function nextWakeupDelay(live, nowMs, bufferMs) {
  */
 function liveStatusText(live) {
   if (live && live.anyLive) return 'Kamper pågår';
+  if (live?.checked) return 'Runden er ferdigbehandlet av FPL';
+  if (live?.finished) return 'Kampene er ferdige. Oppgjøret pågår.';
   const at = live && live.nextKickoff ? new Date(live.nextKickoff) : null;
   if (!at || !Number.isFinite(at.getTime())) return 'Ingen kamper pågår akkurat nå';
-  const dag = at.toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'long' });
-  const klokke = at.toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
+  const dag = at.toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Oslo' });
+  const klokke = at.toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Oslo' });
   return 'Ingen kamper pågår — neste avspark ' + dag + ' kl. ' + klokke;
 }
 
-/**
- * «Sist oppdatert»-linja. Feilet hentingen, skal linja si det — ellers står et
- * ferskt klokkeslett over tall som er minutter gamle.
- */
-function liveUpdatedText(ok, clock) {
-  if (ok) return 'Sist oppdatert ' + clock;
-  const base = 'Får ikke kontakt — prøver igjen om 1 min';
-  return clock ? base + ' (sist OK ' + clock + ')' : base;
+function liveUpdatedText(source, failure) {
+  return failure ? failure + ' Viser siste brukbare data. ' + source + '. Prøver igjen om ett minutt.' : source;
 }
 
 // Tema: «auto» følger systemet, «light»/«dark» er lagret valg. Inline-
@@ -392,7 +440,7 @@ function nextMode(mode) {
 
 // Klubbmerke i klientrendret markup (/live). Speiler partials/club-badge.ejs.
 // Klienten vet ikke hvilke bilder som finnes — feiler et bilde, bytter
-// error-lytteren i Modul 3 det til plassholderen.
+// den delte error-lytteren det til plassholderen.
 function clubBadgeHtml(shortName, code, version, size) {
   const name = '<span class="club-name">' + escapeHtml(shortName == null ? '?' : shortName) + '</span>';
   const img =
@@ -410,83 +458,156 @@ function edgeFadeState(scrollLeft, scrollWidth, clientWidth) {
   return { left: scrollLeft > 4, right: maxScroll - scrollLeft > 4 };
 }
 
-// Delte oppdaterere: resize treffer alle registrerte bokser; oppdaterere for
-// elementer som er fjernet fra DOM (live-rerender) melder seg av selv.
-const edgeFadeUpdates = new Set();
-
-function initEdgeFades(el, prefix) {
-  function update() {
-    if (!el.isConnected) { edgeFadeUpdates.delete(update); return; }
-    const s = edgeFadeState(el.scrollLeft, el.scrollWidth, el.clientWidth);
-    el.classList.toggle(prefix + '-left', s.left);
-    el.classList.toggle(prefix + '-right', s.right);
-  }
-  update();
-  el.addEventListener('scroll', update, { passive: true });
-  edgeFadeUpdates.add(update);
-  return update;
+// Én delegert lytter. Ingen liste med DOM-referanser som kan beholde
+// tabeller fra tidligere Live-oppdateringer eller lukkede spillerkort.
+function initEdgeFades(el, prefix = 'table-fade') {
+  const s = edgeFadeState(el.scrollLeft, el.scrollWidth, el.clientWidth);
+  el.classList.toggle(prefix + '-left', s.left);
+  el.classList.toggle(prefix + '-right', s.right);
 }
 
-// Modul 0: Kantfade på vannrette scrollbokser — mobilmenyen og tabellene.
-// Faden vises bare mot kanter med skjult innhold. Modul 3 initierer på nytt
-// for tabeller den rendrer selv.
 (function () {
   'use strict';
+  function refresh() {
+    for (const box of document.querySelectorAll('.table-scroll')) initEdgeFades(box);
+  }
+  refresh();
+  window.addEventListener('resize', refresh);
+  document.addEventListener('toggle', refresh, true);
+  document.addEventListener('scroll', ({ target }) => {
+    if (target.classList?.contains('table-scroll')) initEdgeFades(target);
+  }, true);
 
-  window.addEventListener('resize', () => {
-    for (const update of edgeFadeUpdates) update();
+  // Ved Tab kan nettleseren la deler av knappen ligge bak navnekolonnen.
+  // Flytt bare den vannrette tabellflaten, aldri siden eller oppdaterte rader.
+  document.addEventListener('focusin', ({ target }) => {
+    if (!target.matches?.('.player-sort:focus-visible')) return;
+    const box = target.closest('.player-table-scroll, #live-player-scroll');
+    if (!box || box.scrollWidth <= box.clientWidth) return;
+    const first = target.closest('tr').cells[0];
+    if (first.contains(target)) return;
+    const { left, right } = target.getBoundingClientRect();
+    const start = first.getBoundingClientRect().right;
+    const end = box.getBoundingClientRect().left + box.clientLeft + box.clientWidth;
+    if (left < start) box.scrollLeft -= Math.ceil(start - left);
+    else if (right > end) box.scrollLeft += Math.ceil(right - end);
   });
 
-  const nav = document.querySelector('.topbar nav');
-  if (nav) {
-    const update = initEdgeFades(nav, 'nav-overflow');
-    const active = nav.querySelector('a[aria-current="page"]');
-    if (active) active.scrollIntoView({ inline: 'center', block: 'nearest' });
-    requestAnimationFrame(update);
+  const menu = document.querySelector('.more-nav');
+  if (menu) {
+    function closeOutside({ target }) {
+      if (menu.open && !menu.contains(target)) menu.open = false;
+    }
+    document.addEventListener('click', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    document.addEventListener('keydown', e => {
+      if (!menu.open || e.key !== 'Escape') return;
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    });
+    window.addEventListener('pagehide', () => { menu.open = false; });
   }
+  const retry = document.querySelector('[data-retry]');
+  if (retry && location.pathname !== '/offline') retry.href = location.href;
 
-  for (const box of document.querySelectorAll('.table-scroll')) {
-    initEdgeFades(box, 'table-fade');
+  function fallback(img) {
+    if (!img.classList?.contains('club-img') && !img.classList?.contains('shirt-img')) return;
+    const ph = document.createElement('span');
+    ph.className = 'club-fallback' + (img.classList.contains('shirt-img') ? ' club-fallback--shirt' : '');
+    ph.setAttribute('aria-hidden', 'true');
+    img.replaceWith(ph);
+  }
+  document.addEventListener('error', e => fallback(e.target), true);
+  for (const img of document.querySelectorAll('img.club-img, img.shirt-img')) {
+    if (img.complete && !img.naturalWidth) fallback(img);
   }
 })();
 
-// Modul 1: Nedtelling til neste deadline. Leser ISO-tidspunkt fra data-deadline.
+// Modul 1: Den absolutte fristen står alltid synlig, også uten JavaScript.
 (function () {
   'use strict';
-
   const box = document.querySelector('[data-deadline]');
   if (!box) return;
-
-  const deadline = new Date(box.dataset.deadline).getTime();
+  const deadline = Date.parse(box.dataset.deadline);
   if (!Number.isFinite(deadline)) return;
-
-  const fields = {
-    d: box.querySelector('[data-unit="d"]'),
-    h: box.querySelector('[data-unit="h"]'),
-    m: box.querySelector('[data-unit="m"]'),
-    s: box.querySelector('[data-unit="s"]'),
-  };
-
-  const pad = (n) => String(n).padStart(2, '0');
-
   function tick() {
-    const diff = deadline - Date.now();
-
-    if (diff <= 0) {
-      box.innerHTML = '<p class="deadline-passed">Deadline er passert — lykke til!</p>';
+    const sec = Math.ceil((deadline - Date.now()) / 1000);
+    if (sec <= 0) {
       clearInterval(timer);
+      box.textContent = 'Fristen er passert';
+      const action = document.querySelector('[data-preparation]');
+      if (action) {
+        action.href = '/';
+        action.className = 'action';
+        const check = document.querySelector('[data-check]');
+        if (check) {
+          check.href = '/lag';
+          check.className = 'secondary';
+          check.textContent = 'Se siste lag';
+        }
+        action.textContent = 'Oppdater rundestatus';
+      }
       return;
     }
-
-    const totalSec = Math.floor(diff / 1000);
-    fields.d.textContent = String(Math.floor(totalSec / 86400));
-    fields.h.textContent = pad(Math.floor((totalSec % 86400) / 3600));
-    fields.m.textContent = pad(Math.floor((totalSec % 3600) / 60));
-    fields.s.textContent = pad(totalSec % 60);
+    const days = Math.floor(sec / 86400);
+    const hours = Math.floor(sec / 3600) % 24;
+    const min = Math.floor(sec / 60) % 60;
+    const value = days ? days + (days === 1 ? ' dag' : ' dager') + (hours ? ' ' + hours + ' t' : '')
+      : hours ? hours + ' t ' + min + ' min'
+      : min ? min + ' min' : sec + ' sek';
+    const text = value + ' igjen';
+    if (text !== box.textContent) box.textContent = text;
   }
-
-  tick();
   const timer = setInterval(tick, 1000);
+  document.addEventListener('visibilitychange', tick);
+  window.addEventListener('pageshow', tick);
+  tick();
+})();
+
+// En åpen fane kan ha ligget i dvale eller i nettleserens historikk.
+(function () {
+  const notice = document.querySelector('[data-valid-until]');
+  if (!notice) return;
+  const deadline = Date.parse(notice.dataset.validUntil);
+  if (!Number.isFinite(deadline)) return;
+  let timer;
+  function check() {
+    clearTimeout(timer);
+    const remaining = deadline - Date.now();
+    if (remaining > 0) {
+      timer = setTimeout(check, Math.min(remaining, 2147483647));
+      return;
+    }
+    notice.hidden = false;
+    for (const el of document.querySelectorAll('[data-expiring]')) el.hidden = true;
+    for (const el of document.querySelectorAll('[data-expired-text]')) el.textContent = el.dataset.expiredText;
+    for (const el of document.querySelectorAll('#planner-root button, #planner-root select, [data-revise]')) el.disabled = true;
+    for (const el of document.querySelectorAll('#planner-root input')) el.readOnly = true;
+    const draft = document.getElementById('planner-save-msg');
+    if (draft) draft.textContent = 'Fristen er passert. Utkastet står her, men kan ikke lagres.';
+  }
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('pageshow', check);
+  check();
+})();
+
+(function () {
+  const list = document.getElementById('lineup-list');
+  if (!list) return;
+  try { list.checked = sessionStorage.getItem('lineup-list') === '1'; } catch { /* Uten lagring */ }
+  function showPlayer() {
+    const id = window.location.hash.slice(1);
+    if (!/^spiller-\d+$/.test(id)) return;
+    const target = document.getElementById(id);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center' });
+  }
+  list.addEventListener('change', () => {
+    try { sessionStorage.setItem('lineup-list', list.checked ? '1' : '0'); } catch { /* Uten lagring */ }
+  });
+  window.addEventListener('hashchange', showPlayer);
+  window.addEventListener('pageshow', event => { if (!event.persisted) showPlayer(); });
 })();
 
 // Modul 2: Sortering av tabeller med data-sortable (/spillere, /live).
@@ -499,23 +620,36 @@ function initEdgeFades(el, prefix) {
   function applySort(table, index, dir) {
     const type = table.tHead.rows[0].cells[index].dataset.type || 'text';
     const tbody = table.tBodies[0];
-    const rows = [...tbody.rows];
+    const isLive = table.id === 'live-players';
+    const rows = [...tbody.rows].filter(row => !isLive || row.dataset.player);
+    const explanations = new Map();
+    if (isLive) {
+      for (const row of rows) {
+        if (row.nextElementSibling?.classList.contains('live-explanation')) {
+          explanations.set(row, row.nextElementSibling);
+        }
+      }
+    }
     rows.sort((a, b) => {
-      // data-sort vinner over celleteksten: navnecellen på /live rommer også
-      // poengoppdelingen, og den skal aldri forurense sorteringsnøkkelen.
-      const cmp = compareCells(
-        (a.cells[index].dataset.sort ?? a.cells[index].textContent).trim(),
-        (b.cells[index].dataset.sort ?? b.cells[index].textContent).trim(),
-        type,
-      );
+      // data-sort vinner over celleteksten, som kan inneholde rolle og bonusstatus.
+      const av = (a.cells[index].dataset.sort ?? a.cells[index].textContent).trim();
+      const bv = (b.cells[index].dataset.sort ?? b.cells[index].textContent).trim();
+      if (isLive || table.id === 'players-table') return sortCellDirection(av, bv, type, dir);
+      const cmp = compareCells(av, bv, type);
       return dir === 'descending' ? -cmp : cmp;
     });
-    rows.forEach((r) => tbody.appendChild(r));
+    rows.forEach(row => {
+      tbody.appendChild(row);
+      if (explanations.has(row)) tbody.appendChild(explanations.get(row));
+    });
   }
 
   function sortBy(table, th, index) {
     const dir = nextSortDir(th.getAttribute('aria-sort'));
-    [...table.tHead.rows[0].cells].forEach((h) => h.setAttribute('aria-sort', 'none'));
+    [...table.tHead.rows[0].cells].forEach((h) => {
+      if (table.id === 'players-table') h.removeAttribute('aria-sort');
+      else h.setAttribute('aria-sort', 'none');
+    });
     th.setAttribute('aria-sort', dir);
     applySort(table, index, dir);
     // Spillertabellen har et rad-tak (Modul 2b) som måles på DOM-rekkefølgen.
@@ -526,8 +660,13 @@ function initEdgeFades(el, prefix) {
 
   tables.forEach((table) => {
     [...table.tHead.rows[0].cells].forEach((th, index) => {
-      // Duell-kolonnen på /spillere holder avkrysningsbokser, ikke data.
       if (th.hasAttribute('data-nosort')) return;
+      const button = th.querySelector('button');
+      if (button) {
+        button.disabled = false;
+        button.addEventListener('click', () => sortBy(table, th, index));
+        return;
+      }
       th.tabIndex = 0;
       th.addEventListener('click', () => sortBy(table, th, index));
       th.addEventListener('keydown', (e) => {
@@ -551,263 +690,603 @@ function initEdgeFades(el, prefix) {
   };
 })();
 
-// Modul 2b: Filtrering av spillertabellen (/spillere), uten sidelasting.
+// Spillertabellen eier filtre, sortering og valgte spillere i historikken.
 (function () {
   'use strict';
 
-  const table = document.getElementById('players-table');
+  const byId = id => document.getElementById(id);
+  const table = byId('players-table');
   if (!table) return;
 
-  const tbody = table.tBodies[0];
-  const search = document.getElementById('filter-search');
-  const position = document.getElementById('filter-position');
-  const team = document.getElementById('filter-team');
-  const price = document.getElementById('filter-price');
-  const status = document.getElementById('filter-status');
-  const reset = document.getElementById('filter-reset');
-  const count = document.getElementById('filter-count');
-  const empty = document.getElementById('players-empty');
-  const emptyReset = document.getElementById('players-empty-reset');
-  const more = document.getElementById('players-more');
+  // Samme observatør for drakt og merke, også når klubbkolonnen er utenfor skjermen.
+  function showRowImages(slot) {
+    const row = slot.closest('tr');
+    const player = row.dataset;
+    const template = shirtTemplate(player.team, player.pos === '1');
+    if (template) slot.replaceWith(template.content.cloneNode(true));
+    const badge = row.querySelector('[data-row-badge]');
+    if (badge) {
+      const img = new Image(70, 70);
+      img.className = 'club-img';
+      img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.src = badge.dataset.rowBadge;
+      badge.replaceWith(img);
+    }
+  }
+  const shirts = table.querySelectorAll('[data-row-shirt]');
+  if (window.IntersectionObserver) {
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        observer.unobserve(entry.target);
+        showRowImages(entry.target);
+      }
+    }, { root: table.parentElement, rootMargin: '100px 0px' });
+    shirts.forEach(slot => observer.observe(slot));
+  } else {
+    shirts.forEach(showRowImages);
+  }
 
-  // Taket gjelder til brukeren ber om alle. Enhver ny filtrering setter det
-  // tilbake — ellers ville et søk etter «Vis alle» gi 652 rader igjen.
-  let showAll = false;
+  const form = byId('player-filters');
+  const fields = byId('filter-fields');
+  const toggle = byId('filter-toggle');
+  const active = byId('filter-active');
+  const search = byId('filter-search');
+  const price = byId('filter-price');
+  const controls = new Map([
+    ['sok', search], ['pos', byId('filter-position')], ['klubb', byId('filter-team')],
+    ['makspris', price], ['status', byId('filter-status')],
+  ]);
+  const rows = new Map([...table.tBodies[0].rows].map(row => [row.dataset.id, row]));
+  const headers = [...table.tHead.rows[0].cells];
+  const slots = byId('duell-slots');
+  const compare = byId('duell-start');
+  const duel = byId('duell');
+  const more = byId('players-more');
+  const tabs = [...document.querySelectorAll('[data-fane]')];
+  let chosen = [];
+  let compared = false;
+  let limit = PLAYER_ROW_LIMIT;
+  let editingSearch = false;
+  let snapshot;
+
+  function currentTab() {
+    return tabs.find(tab => '#' + tab.dataset.fane === location.hash) ?? tabs[0];
+  }
+
+  function sortedBy() {
+    return headers.find(th => th.hasAttribute('aria-sort'));
+  }
+
+  function save(method, tab) {
+    const url = new URL(location.href);
+    if (tab) url.hash = tab;
+    for (const [key, control] of controls) {
+      if (control.value.trim() && control.validity.valid) url.searchParams.set(key, control.value.trim());
+      else url.searchParams.delete(key);
+    }
+    const sort = sortedBy();
+    history[method]({
+      ...history.state,
+      players: { chosen, compared, limit, sort: sort.dataset.column, direction: sort.getAttribute('aria-sort') },
+    }, '', url);
+    snapshot = location.href + JSON.stringify(history.state.players);
+  }
+
+  function describeFilter(key, control) {
+    if (control === search) return 'Søk: ' + search.value.trim();
+    if (key === 'makspris') return 'Makspris: ' + display.one(control.value.replace(',', '.')) + ' mill.';
+    return control.selectedOptions[0]?.textContent;
+  }
 
   function applyFilters() {
     const filters = {
-      q: search.value.trim().toLowerCase(),
-      pos: position.value,
-      team: team.value,
-      maxPrice: parseFloat(price.value),
-      status: status.value,
+      q: search.value.trim().toLocaleLowerCase('nb-NO'), pos: controls.get('pos').value,
+      team: controls.get('klubb').value, maxPrice: price.validity.valid ? display.decimal(price.value.replace(',', '.')) : null,
+      status: controls.get('status').value,
     };
     let matches = 0;
-    const total = tbody.rows.length;
-
-    // Ett løp i DOM-rekkefølge: en rad vises bare når den både matcher
-    // filtrene og ligger innenfor taket. Sorteringen flytter radene, så
-    // «de 100 første» følger den kolonna brukeren sorterte på.
-    for (const row of tbody.rows) {
+    for (const row of table.tBodies[0].rows) {
       const ok = rowMatchesFilters(row.dataset, filters);
       if (ok) matches++;
-      row.hidden = !ok || (!showAll && matches > PLAYER_ROW_LIMIT);
+      row.hidden = !ok || matches > limit;
     }
+    const { shown, hidden } = rowLimit(matches, limit, false);
+    byId('filter-count').textContent = matches === 1 ? '1 spiller'
+      : hidden ? 'Viser ' + display.number(shown) + ' av ' + display.number(matches) + ' spillere'
+        : display.number(matches) + ' spillere';
+    byId('players-empty').hidden = matches !== 0;
+    table.parentElement.hidden = matches === 0;
+    more.hidden = hidden === 0;
 
-    const { shown, hidden } = rowLimit(matches, PLAYER_ROW_LIMIT, showAll);
-    count.textContent = 'Viser ' + shown + ' av ' + total + ' spillere';
-    if (empty) empty.hidden = matches !== 0;
-    if (more) {
-      more.hidden = hidden === 0;
-      more.textContent = 'Vis alle ' + matches + ' spillere';
-    }
-    // En rad som filtreres bort skal ikke bli stående som duell-valg (Modul 10).
-    if (window.duellRyddSkjulte) window.duellRyddSkjulte();
+    const sort = sortedBy();
+    const direction = sort.dataset.type === 'text'
+      ? ['A–Å', 'Å–A'] : ['lavest først', 'høyest først'];
+    byId('players-sort').textContent = sort.textContent.trim() + ', ' +
+      direction[sort.getAttribute('aria-sort') === 'ascending' ? 0 : 1];
+
+    const filtersSet = [...controls].filter(([, control]) => control.value.trim() && control.validity.valid);
+    toggle.textContent = 'Filtre' + (filtersSet.length ? ' (' + filtersSet.length + ')' : '');
+    active.replaceChildren(...filtersSet.map(([key, control]) => {
+      const button = document.createElement('button');
+      const description = describeFilter(key, control);
+      button.type = 'button';
+      button.dataset.removeFilter = key;
+      button.textContent = description + ' ×';
+      button.setAttribute('aria-label', 'Fjern ' + description);
+      return button;
+    }));
   }
 
-  // Filterendringer starter alltid på nytt fra toppen av trefflista.
-  function applyFiltersFresh() {
-    showAll = false;
+  function renderDuel() {
+    const boxes = [...table.querySelectorAll('.duell-velg')];
+    for (const box of boxes) box.checked = chosen.includes(box.closest('tr').dataset.id);
+    duellLaas(boxes, chosen.length);
+    const status = duelStatus(chosen.length);
+    byId('duell-teller').textContent = (chosen.length ? status.tekst : 'Kryss av to spillere i tabellen.') +
+      (status.enabled ? '. Fjern et valg for å velge en annen.' : '');
+    compare.disabled = !status.enabled;
+    slots.replaceChildren(...chosen.map(id => {
+      const li = document.createElement('li');
+      const row = rows.get(id);
+      const name = document.createElement('button');
+      name.type = 'button';
+      name.className = 'navn-lenke js-spillerkort';
+      name.dataset.id = row.dataset.id;
+      name.textContent = row.dataset.navn;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn-quiet';
+      button.dataset.removePlayer = row.dataset.id;
+      button.textContent = 'Fjern';
+      button.setAttribute('aria-label', 'Fjern ' + row.dataset.navn + ' fra sammenligningen');
+      li.append(name, button);
+      return li;
+    }));
+    duel.hidden = !compared || !status.enabled;
+    if (duel.hidden) {
+      duel.replaceChildren();
+      return;
+    }
+    const [a, b] = chosen.map(id => duelData(rows.get(id).dataset));
+    const shirts = chosen.map(id => rows.get(id).querySelector('.player-identity .shirt')?.outerHTML);
+    duel.innerHTML = duelHtml(a, b, duelWinners(a, b), ...shirts);
+  }
+
+  function showTab() {
+    const selected = currentTab();
+    for (const tab of tabs) {
+      const on = selected === tab;
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+      byId(tab.dataset.fane).hidden = !on;
+    }
+  }
+
+  function restore() {
+    const state = history.state?.players;
+    for (const [key, control] of controls) {
+      control.value = queryParam(location.search, key) ?? '';
+      if (control.tagName === 'SELECT' && control.selectedIndex < 0) control.value = '';
+    }
+    chosen = (state?.chosen ?? []).filter(id => rows.has(id)).slice(0, 2);
+    compared = Boolean(state?.compared);
+    limit = state?.limit ?? PLAYER_ROW_LIMIT;
+    const sort = headers.find(th => th.dataset.column === state?.sort) ??
+      headers.find(th => th.dataset.column === 'points');
+    for (const th of headers) th.removeAttribute('aria-sort');
+    sort.setAttribute('aria-sort', state?.direction ?? 'descending');
+    window.reapplySort(table);
+    showTab();
     applyFilters();
+    renderDuel();
+    editingSearch = false;
   }
 
-  // Sorteringen (Modul 2) bytter rekkefølge i DOM og må regne taket på nytt,
-  // ellers blir «de 100 første» stående fra forrige rekkefølge.
-  window.playersReapplyLimit = applyFilters;
+  function filterChanged(method = 'pushState') {
+    limit = PLAYER_ROW_LIMIT;
+    applyFilters();
+    save(method);
+  }
 
-  // Enter i søkefeltet skal ikke sende skjemaet. Lå før som inline
-  // onsubmit i viewet — CSP-en (v1.8.3) blokkerer inline-handlere stille.
-  const form = document.getElementById('player-filters');
-  if (form) form.addEventListener('submit', (e) => e.preventDefault());
-
-  search.addEventListener('input', applyFiltersFresh);
-  position.addEventListener('change', applyFiltersFresh);
-  team.addEventListener('change', applyFiltersFresh);
-  price.addEventListener('input', applyFiltersFresh);
-  status.addEventListener('change', applyFiltersFresh);
-  reset.addEventListener('click', () => {
-    search.value = '';
-    position.value = '';
-    team.value = '';
-    price.value = '';
-    status.value = '';
-    applyFiltersFresh();
+  form.addEventListener('submit', event => event.preventDefault());
+  toggle.addEventListener('click', () => {
+    fields.hidden = !fields.hidden;
+    toggle.setAttribute('aria-expanded', String(!fields.hidden));
   });
-  if (emptyReset) emptyReset.addEventListener('click', () => reset.click());
-  if (more) {
-    more.addEventListener('click', () => {
-      showAll = true;
-      applyFilters();
+  fields.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      toggle.click();
+      toggle.focus();
+    }
+  });
+  search.addEventListener('input', () => {
+    filterChanged(editingSearch ? 'replaceState' : 'pushState');
+    editingSearch = true;
+  });
+  search.addEventListener('blur', () => { editingSearch = false; });
+  for (const control of controls.values()) {
+    if (control !== search && control !== price) control.addEventListener('change', () => filterChanged());
+  }
+  price.addEventListener('change', () => {
+    if (!price.validity.valid) {
+      price.reportValidity();
+      return;
+    }
+    price.value = price.value.replace('.', ',');
+    filterChanged();
+  });
+  active.addEventListener('click', event => {
+    const key = event.target.dataset.removeFilter;
+    if (!controls.has(key)) return;
+    controls.get(key).value = '';
+    filterChanged();
+    (active.querySelector('button') ?? search).focus();
+  });
+  for (const id of ['filter-reset', 'players-empty-reset']) {
+    byId(id).addEventListener('click', () => {
+      for (const control of controls.values()) control.value = '';
+      filterChanged();
+      search.focus();
+    });
+  }
+  more.addEventListener('click', () => {
+    const firstHidden = [...table.tBodies[0].rows].filter(row => !row.hidden).at(-1);
+    limit += PLAYER_ROW_LIMIT;
+    applyFilters();
+    save('replaceState');
+    if (more.hidden) {
+      let row = firstHidden?.nextElementSibling;
+      while (row?.hidden) row = row.nextElementSibling;
+      row?.querySelector('.js-spillerkort').focus({ preventScroll: true });
+    }
+  });
+
+  window.playersReapplyLimit = () => {
+    applyFilters();
+    save('replaceState');
+  };
+
+  function changeSelection(id, checked) {
+    if (checked && chosen.length >= 2) return;
+    chosen = checked ? [...chosen, id] : chosen.filter(value => value !== id);
+    compared = false;
+    renderDuel();
+    save('replaceState');
+  }
+
+  table.addEventListener('change', event => {
+    const box = event.target.closest('.duell-velg');
+    if (box) changeSelection(box.closest('tr').dataset.id, box.checked);
+  });
+  slots.addEventListener('click', event => {
+    const id = event.target.dataset.removePlayer;
+    if (!id) return;
+    changeSelection(id, false);
+    (slots.querySelector('[data-remove-player]') ?? search).focus();
+  });
+  compare.addEventListener('click', () => {
+    compared = true;
+    renderDuel();
+    save('replaceState');
+    duel.querySelector('h3').focus();
+  });
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => {
+      if (tab === currentTab()) return;
+      save('pushState', tab.dataset.fane);
+      showTab();
+    });
+    tab.addEventListener('keydown', event => {
+      const index = tabs.indexOf(tab);
+      const target = {
+        ArrowRight: tabs[(index + 1) % tabs.length],
+        ArrowLeft: tabs[(index + tabs.length - 1) % tabs.length],
+        Home: tabs[0], End: tabs.at(-1),
+      }[event.key];
+      if (!target) return;
+      event.preventDefault();
+      target.click();
+      target.focus();
     });
   }
 
-  // Krysslenker (v1.7.1): /spillere?sok=Haaland prefyller søket.
-  const preSearch = queryParam(location.search, 'sok');
-  if (preSearch) search.value = preSearch;
-  const prePos = queryParam(location.search, 'pos');
-  if (prePos) position.value = prePos;
-
-  applyFilters();
+  window.addEventListener('popstate', () => {
+    const next = location.href + JSON.stringify(history.state?.players);
+    if (next === snapshot) return;
+    snapshot = next;
+    const focusedTab = tabs.includes(document.activeElement);
+    restore();
+    if (focusedTab) currentTab().focus();
+  });
+  restore();
+  save('replaceState');
 })();
 
-// Modul 3: Live-oppdatering (/live). Poller kun mens kamper pågår.
+// Live: én pågående forespørsel. Både forklaring og fokus følger spiller-ID.
 (function () {
   'use strict';
 
-  const root = document.getElementById('live-root');
-  const dataEl = document.getElementById('live-data');
+  const get = id => document.getElementById(id);
+  const root = get('live-root');
+  const dataEl = get('live-data');
   if (!root || !dataEl) return;
 
-  const playersBody = document.querySelector('#live-players tbody');
-  const matchesRoot = document.getElementById('live-matches');
-  const leaguesRoot = document.getElementById('live-leagues');
-  const playersCount = document.getElementById('live-count-players');
-  const matchesCount = document.getElementById('live-count-matches');
-  const totalEl = document.getElementById('live-total');
-  const statusEl = document.getElementById('live-status');
-  const updatedEl = document.getElementById('live-updated');
-  const pulseEl = document.getElementById('live-pulse');
+  const table = get('live-players');
+  const playersBody = table.tBodies[0];
+  const matchesRoot = get('live-matches');
+  const leaguesRoot = get('live-leagues');
   const imgVersion = root.dataset.imgVersion || '';
-  // error bobler ikke — fanges i capture-fasen på rota.
-  root.addEventListener(
-    'error',
-    (e) => {
-      const img = e.target;
-      if (!img || !img.classList || !img.classList.contains('club-img')) return;
-      const ph = document.createElement('span');
-      ph.className = 'club-fallback';
-      ph.setAttribute('aria-hidden', 'true');
-      img.replaceWith(ph);
-    },
-    true,
-  );
+  const number = value => value == null ? 'Ukjent' : display.number(value);
+  const stampFormat = new Intl.DateTimeFormat('nb-NO', {
+    dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Oslo',
+  });
+  const sourceRows = live => (live.sources ?? []).filter(s => s.family === 'live' && s.gw === live.gameweek);
+  const sourceTime = live => sourceRows(live)
+    .map(s => Date.parse(s.fetchedIso)).filter(Number.isFinite).sort((a, b) => a - b)[0];
+  const sourceText = live => {
+    const at = sourceTime(live);
+    return at == null ? 'Tidspunkt for spillerpoeng er ukjent' : 'Spillerpoeng hentet ' + stampFormat.format(at);
+  };
+  function setText(id, text) {
+    const element = get(id);
+    if (element.textContent !== String(text)) element.textContent = text;
+  }
+  function cell(value, text = number(value)) {
+    return '<td class="num" data-sort="' + (Number.isFinite(value) ? value : '') + '">' + text + '</td>';
+  }
+  function explainHtml(p) {
+    const byMatch = new Map();
+    for (const row of p.explain ?? []) {
+      const key = row.match ?? (row.fixture == null ? 'Kamp ikke oppgitt' : 'Kamp ' + display.number(row.fixture));
+      if (!byMatch.has(key)) byMatch.set(key, []);
+      byMatch.get(key).push(row);
+    }
+    const lines = [...byMatch].map(([match, rows]) =>
+      '<li><strong>' + escapeHtml(match) + '</strong> ' + escapeHtml(explainText(rows)) + '</li>');
+    if (!lines.length) lines.push('<li>Ingen poenghendelser oppgitt.</li>');
+    lines.push('<li>Kamper i runden: ' + number(p.matchCount) + '.</li>');
+    const reported = p.reported == null ? 'Rapportert bidrag er ukjent.'
+      : number(p.points) + ' spillerpoeng × ' + number(p.multiplier) + ' = ' + number(p.reported) + ' rapportert.';
+    const estimated = p.bonusEst > 0 && p.effective != null
+      ? '<p><strong>' + number(p.reported) + ' rapportert + ' + number(p.bonusEst * p.multiplier) +
+        ' anslått bonus = ' + number(p.effective) + '</strong></p>'
+      : '';
+    const gap = p.explanationGap;
+    const warning = gap ? '<p class="source-warning">Ufullstendig forklaring. Hendelsene gir ' +
+      number(gap.explained) + ' poeng. Differansen til FPLs ' + number(p.points) + ' er ' +
+      display.signed(gap.difference) + '.' +
+      (gap.missing.length ? ' Ingen hendelser oppgitt for ' + escapeHtml(gap.missing.join(', ')) + '.' : '') +
+      '</p>' : '';
+    if (p.bonusPublished != null && p.bonusPublished !== p.bonusIncluded) {
+      lines.push('<li>Publisert bonus i runden: ' + number(p.bonusPublished) +
+        '. Bonus ført i spillerpoeng: ' + number(p.bonusIncluded) + '.</li>');
+    }
+    if (p.bonusPending && !p.bonusEst) {
+      lines.push('<li>Bonus avventer avstemming. Bare ført bonus er med i bidraget.</li>');
+    }
+    return estimated + '<p' + (estimated ? '' : ' class="live-calculation"') + '>' + reported + '</p>' +
+      warning + '<ul class="live-breakdown">' + lines.join('') + '</ul>';
+  }
+  function playerRow(p, open) {
+    const role = p.onBench ? 'Benk' : p.isCaptain ? 'Kaptein' : p.isViceCaptain ? 'Vise&shy;kaptein' : '';
+    const who = clubBadgeHtml(p.team, p.teamCode, imgVersion) + ' <strong>' + escapeHtml(p.name) + '</strong>' +
+      (role ? '<span class="live-player-role">' + role + '</span>' : '');
+    const id = escapeHtml(p.id ?? p.name);
+    const panelId = 'live-explanation-' + encodeURIComponent(String(p.id ?? p.name));
+    const bonus = '<span>' + number(p.bonusIncluded) + (p.bonusIncluded == null ? '' : ' ført') + '</span>' +
+      (p.bonusPublished !== p.bonusIncluded && p.bonusPublished != null
+        ? '<span>' + number(p.bonusPublished) + ' <abbr title="Publisert">publ.</abbr></span>' : '') +
+      (p.bonusPending ? '<span>' + (p.bonusEst > 0 ? number(p.bonusEst) + ' <abbr title="Anslått">ansl.</abbr>' : 'Venter') + '</span>' : '');
+    return '<tr data-player="' + id + '"' + (p.onBench ? ' class="row-bench"' : '') +
+      '><th scope="row" data-sort="' + escapeHtml(p.name) + '">' +
+      '<button type="button" class="live-why" aria-expanded="' + Boolean(open) + '" aria-controls="' + panelId +
+      '">' + who + '</button></th>' + cell(p.minutes) + cell(p.points) +
+      cell(p.bonusIncluded, bonus) + cell(p.effective, '<strong>' + number(p.effective) + '</strong>') + '</tr>' +
+      '<tr class="live-explanation" id="' + panelId + '"' + (open ? '' : ' hidden') + '><td colspan="5">' +
+      explainHtml(p) + '</td></tr>';
+  }
 
+  playersBody.addEventListener('click', event => {
+    const button = event.target.closest('.live-why');
+    if (!button) return;
+    const panel = get(button.getAttribute('aria-controls'));
+    panel.hidden = !panel.hidden;
+    button.setAttribute('aria-expanded', String(!panel.hidden));
+  });
 
-  // Radene bygges på nytt ved hvert tikk, så åpne forklaringer må huskes
-  // per spillernavn — ellers lukker de seg selv midt i en kamp.
-  const openExplain = new Set();
-  playersBody.addEventListener('toggle', function (e) {
-    const d = e.target;
-    if (!d || d.tagName !== 'DETAILS' || !d.dataset.navn) return;
-    if (d.open) openExplain.add(d.dataset.navn);
-    else openExplain.delete(d.dataset.navn);
-  }, true);
+  function renderPlayers(players) {
+    const openIds = new Set([...playersBody.querySelectorAll('.live-why[aria-expanded="true"]')]
+      .map(button => button.closest('tr').dataset.player));
+    const previousFocus = document.activeElement.closest('#live-players .live-why');
+    const focusId = previousFocus?.closest('tr').dataset.player;
+    const scroll = get('live-player-scroll');
+    // Ved første visning håndterer nettleseren selv lenkemål og rulleposisjon.
+    const scrollTop = request ? window.scrollY : null;
+    playersBody.innerHTML = players.map(p => playerRow(p, openIds.has(String(p.id ?? p.name)))).join('');
+    if (window.reapplySort) window.reapplySort(table);
+    if (previousFocus) {
+      const row = [...playersBody.rows].find(r => r.dataset.player === focusId);
+      const target = row?.querySelector('.live-why') ?? table.querySelector('thead button');
+      target?.focus({ preventScroll: true });
+    }
+    if (scrollTop != null && window.scrollY !== scrollTop) window.scrollTo({ top: scrollTop, behavior: 'instant' });
+    scroll.hidden = players.length === 0;
+  }
 
   function render(live) {
-    if (totalEl) totalEl.textContent = live.totalLive == null ? '–' : live.totalLive;
-    playersBody.innerHTML = live.myPlayers
-      .map(function (p) {
-        // Publisert bonus ligger allerede i poengsummen, estimatet gjør ikke —
-        // cellen viser summen, tittelen sier hvor tallet kommer fra.
-        const bonus = p.bonusEst + p.bonusPublished;
-        const title = p.bonusPublished > 0 && p.bonusEst > 0
-          ? p.bonusPublished + ' bekreftet av FPL, ' + p.bonusEst + ' estimert fra BPS'
-          : p.bonusPublished > 0
-            ? 'Bekreftet av FPL (foreløpig til runden er ferdig)'
-            : p.bonusEst > 0
-              ? 'Estimat fra BPS'
-              : '';
-        const hvem = '<strong>' + escapeHtml(p.name) + '</strong>' +
-          (p.isCaptain ? ' <b class="cap">C</b>' : '') + ' ' + clubBadgeHtml(p.team, p.teamCode, imgVersion);
-        const why = explainText(p.explain);
-        const navnCelle = why
-          ? '<td data-sort="' + escapeHtml(p.name) + '"><details class="hint-details live-why" data-navn="' +
-            escapeHtml(p.name) + '"' + (openExplain.has(p.name) ? ' open' : '') + '><summary>' + hvem +
-            '</summary><span class="dim">' + escapeHtml(why) + '</span></details></td>'
-          : '<td data-sort="' + escapeHtml(p.name) + '">' + hvem + '</td>';
-        return (
-          '<tr' + (p.onBench ? ' class="row-bench"' : '') + '>' + navnCelle +
-          '<td class="num">' + p.minutes + "'</td>" +
-          '<td class="num">' + p.points + '</td>' +
-          '<td class="num' + (bonus > 0 ? ' accent' : '') + '"' + (title ? ' title="' + title + '"' : '') + '>' +
-          (bonus > 0 ? '+' + bonus : '–') + '</td>' +
-          '<td class="num"><strong>' + p.effective + '</strong></td></tr>'
-        );
-      })
-      .join('');
-    // Radene er nye — legg dem i samme rekkefølge som brukerens valgte sortering.
-    if (window.reapplySort) window.reapplySort(document.getElementById('live-players'));
-    matchesRoot.innerHTML = live.matches
-      .map(function (m) {
-        const status = m.finished ? 'Slutt' : m.started ? m.minutes + "'" : 'Ikke startet';
-        const live1 = m.started && !m.finished;
-        return (
-          '<div class="match' + (live1 ? ' match-live' : '') + '">' +
-          '<span class="match-team">' + clubBadgeHtml(m.home, m.homeCode, imgVersion, 'md') + '</span>' +
-          '<span class="match-score">' + (m.homeScore == null ? '–' : m.homeScore + '–' + m.awayScore) + '</span>' +
-          '<span class="match-team">' + clubBadgeHtml(m.away, m.awayCode, imgVersion, 'md') + '</span>' +
-          '<span class="match-status">' + status + '</span>' +
-          bpsRaceHtml(m) +
-          '</div>'
-        );
-      })
-      .join('');
-    if (playersCount) playersCount.textContent = live.myPlayers.length;
-    if (matchesCount) matchesCount.textContent = live.matches.length;
-    leaguesRoot.innerHTML = live.leagues
-      .map(function (l) {
-        return (
-          '<section class="card"><h2><span class="h2-title">' + escapeHtml(l.name) + '</span><span class="dim">' + l.top.length + '</span></h2><div class="table-scroll"><table class="data"><caption class="sr-only">Ligatabell ' + escapeHtml(l.name) + '</caption><thead><tr><th class="num">#</th><th>Lag</th><th class="num">GW</th><th class="num">Totalt</th></tr></thead><tbody>' +
-          l.top
-            .map(function (r) {
-              return '<tr' + (r.me ? ' class="row-me"' : '') + '><td class="num">' + r.rank + '</td><td>' + escapeHtml(r.name) + '</td><td class="num">' + r.gw + '</td><td class="num">' + r.total + '</td></tr>';
-            })
-            .join('') +
-          '</tbody></table></div></section>'
-        );
-      })
-      .join('');
-    for (const box of leaguesRoot.querySelectorAll('.table-scroll')) {
-      initEdgeFades(box, 'table-fade');
-    }
-    statusEl.textContent = liveStatusText(live);
-    lastOk = new Date().toLocaleTimeString('nb-NO');
-    updatedEl.textContent = liveUpdatedText(true, lastOk);
-    pulseEl.classList.toggle('pulse-on', live.anyLive);
-    return live;
-  }
+    const score = live.bookedNet ?? live.totalLive;
+    setText('live-total', number(score));
+    const bonus = live.totalLive != null && live.totalReported != null ? live.totalLive - live.totalReported : 0;
+    setText('live-total-label', live.bookedNet != null ? 'Bokførte poeng etter trekk'
+      : live.checked ? 'Beregnet fra spillerpoeng' : 'Anslåtte lagpoeng' + (bonus > 0 ? ' (+' + number(bonus) + ' i bonus)' : ''));
+    get('live-reconciliation').hidden = !live.checked || live.bookedNet != null;
+    setText('live-reported', number(live.totalReported));
+    setText('live-cost', number(live.transferCost));
+    setText('live-coverage', live.coverage?.expected == null ? '' :
+      number(live.coverage.observed) + ' av ' + number(live.coverage.expected) + ' spillere med poenggrunnlag.');
+    get('live-no-round').hidden = Boolean(live.gameweek);
+    get('live-round').hidden = !live.gameweek;
+    get('live-no-players').hidden = live.myPlayers.length > 0;
+    get('live-bonus-guide').hidden = !live.myPlayers.length;
+    const issues = [...new Set((live.sources ?? []).filter(s => s.error || s.stale).map(s => s.label))];
 
-  let interval = null;
-  let wakeup = null;
-  // Klokkeslettet for siste vellykkede henting — vises i feilteksten.
-  let lastOk = null;
-
-  // Tilstandsmaskin, ikke et engangsvalg ved sidelast: pågår kamper, går et
-  // 60 s-intervall. Gjør de ikke det, stoppes intervalet og siden sover til
-  // neste kjente avspark — så en fane som åpnes før kampstart, eller står åpen
-  // i pausen mellom lørdagskampene, våkner av seg selv.
-  function schedule(live) {
-    clearTimeout(wakeup);
-    wakeup = null;
-    if (live.anyLive) {
-      if (!interval) interval = setInterval(poll, LIVE_POLL_MS);
-      return;
-    }
-    clearInterval(interval);
-    interval = null;
-    const delay = nextWakeupDelay(live, Date.now(), LIVE_KICKOFF_BUFFER_MS);
-    if (delay !== null) wakeup = setTimeout(poll, delay);
-  }
-
-  async function poll() {
-    try {
-      const res = await fetch('/api/live.json');
-      if (res.ok) {
-        schedule(render(await res.json()));
-        return;
+    const sources = get('live-sources');
+    const rows = live.sources ?? [];
+    sources.hidden = rows.length === 0;
+    sources.querySelector('ul').innerHTML = rows.map(s => {
+      const stamp = Date.parse(s.fetchedIso);
+      const date = Number.isFinite(stamp) ? stampFormat.format(stamp) : 'Tidspunkt ukjent';
+      const status = s.error ? ' Kunne ikke hente nye data.' : s.stale ? ' Eldre data.' : '';
+      return '<li><strong>' + escapeHtml(s.label) + (s.gw ? ', runde ' + number(s.gw) : '') +
+        '</strong> ' + escapeHtml(date) + '.' + status + '</li>';
+    }).join('');
+    get('live-source-warning').hidden = !issues.length;
+    // Avlys bare varsler fra første sidelasting når den samme kilden er bekreftet igjen.
+    if (sourceRows(live).some(s => s.fetchedIso && !s.stale && !s.error)) {
+      if (live.tooOld === false) document.querySelector('[data-age-warning]')?.remove();
+      if (live.gameUpdating === false && !rows.some(s => s.error)) {
+        document.querySelector('[data-fetch-warning]')?.remove();
       }
-    } catch {
-      // Nettverksglipp — håndteres som en feilet henting under.
     }
-    // Si fra i statuslinja FØR planleggingen: går et intervall (kamper pågår),
-    // returnerte den gamle koden her uten at brukeren så noe som helst.
-    updatedEl.textContent = liveUpdatedText(false, lastOk);
-    // Går et intervall, tar neste tick den. Ellers ett nytt forsøk om et minutt.
-    if (!interval) wakeup = setTimeout(poll, LIVE_POLL_MS);
+    setText('live-source-warning', 'Eldre eller ufullstendige data: ' + issues.join(', ') + '.');
+    if (live.gameweek) {
+      const title = document.querySelector('.round-head h1');
+      if (title && title.textContent !== 'Live runde ' + number(live.gameweek)) {
+        title.textContent = 'Live runde ' + number(live.gameweek);
+      }
+    }
+    renderPlayers(live.myPlayers);
+    matchesRoot.innerHTML = live.matches.map(m => {
+      const status = m.finished ? 'Slutt' : m.started ? number(m.minutes) + ' min' : 'Venter';
+      const active = m.started && !m.finished;
+      const score = m.homeScore == null || m.awayScore == null ? '–' :
+        number(m.homeScore) + '–' + number(m.awayScore);
+      return '<div class="match' + (active ? ' match-live' : '') + '">' +
+        '<span class="match-team">' + clubBadgeHtml(m.home, m.homeCode, imgVersion, 'md') + '</span>' +
+        '<span class="match-score">' + score + '</span>' +
+        '<span class="match-team">' + clubBadgeHtml(m.away, m.awayCode, imgVersion, 'md') + '</span>' +
+        '<span class="match-status">' + status + '</span>' + bpsRaceHtml(m) + '</div>';
+    }).join('') || '<p class="empty">Ingen kampdata tilgjengelig.</p>';
+    setText('live-count-players', number(live.myPlayers.length));
+    setText('live-count-matches', number(live.matches.length));
+    leaguesRoot.innerHTML = live.leagues.map(l =>
+      '<section class="home-section"><h2>' + escapeHtml(l.name) + '</h2><div class="table-scroll"><table class="data">' +
+      '<caption class="sr-only">Ligatabell ' + escapeHtml(l.name) + '</caption>' +
+      '<thead><tr><th scope="col" class="num">Plass</th><th scope="col">Lag</th><th scope="col" class="num">Runden</th><th scope="col" class="num">Totalt</th></tr></thead><tbody>' +
+      l.top.map(r => '<tr' + (r.me ? ' class="row-me"' : '') + '>' + cell(r.rank) +
+        '<th scope="row">' + escapeHtml(r.name) + (r.me ? ' <small>Mitt lag</small>' : '') + '</th>' +
+        cell(r.gw) + cell(r.total) + '</tr>').join('') +
+      '</tbody></table></div></section>').join('');
+    if (live.leagueErrors) leaguesRoot.insertAdjacentHTML('afterbegin', '<p class="source-warning">Én eller flere ligaer kunne ikke oppdateres.</p>');
+    for (const box of leaguesRoot.querySelectorAll('.table-scroll')) initEdgeFades(box, 'table-fade');
+    setText('live-status', liveStatusText(live));
+    setText('live-updated', sourceText(live));
+    get('live-pulse').classList.toggle('pulse-on', live.anyLive);
   }
 
-  schedule(render(JSON.parse(dataEl.textContent)));
+  let current = JSON.parse(dataEl.textContent);
+  // Kun visningsvalg på denne historikkoppføringen. Ingen lagnavn, poeng
+  // eller spiller-ID-er i lenken eller nettleserens lagringsområder.
+  const scope = root.dataset.scope;
+  const initial = current;
+  const headers = [...table.tHead.rows[0].cells];
+  const playerIds = initial.myPlayers.map(p => String(p.id));
+  function rememberTable(event) {
+    if (!scope || current.gameweek !== initial.gameweek ||
+        current.roundContext?.season !== initial.roundContext?.season) return;
+    const column = headers.findIndex(th => th.getAttribute('aria-sort') !== 'none');
+    const direction = headers[column]?.getAttribute('aria-sort');
+    const rowIndex = button => playerIds.indexOf(button.closest('tr').dataset.player);
+    const open = [...playersBody.querySelectorAll('.live-why[aria-expanded="true"]')].map(rowIndex);
+    const focus = rowIndex(event.target.closest('button'));
+    history.replaceState({ ...history.state, liveTable: { scope, column, direction, open, focus } }, '');
+  }
+  function restoreTable() {
+    const state = history.state?.liveTable;
+    if (!scope || state?.scope !== scope || !Array.isArray(state.open)) return;
+    const header = headers[state.column];
+    if (header && ['ascending', 'descending'].includes(state.direction)) {
+      header.setAttribute('aria-sort', state.direction);
+      window.reapplySort(table);
+    }
+    for (const button of playersBody.querySelectorAll('.live-why')) {
+      const index = playerIds.indexOf(button.closest('tr').dataset.player);
+      if (state.open.includes(index)) {
+        button.setAttribute('aria-expanded', 'true');
+        get(button.getAttribute('aria-controls')).hidden = false;
+      }
+      if (index === state.focus) button.focus({ preventScroll: true });
+    }
+    if (state.focus === -1) header?.querySelector('button')?.focus({ preventScroll: true });
+  }
+  let timer;
+  let suspended = false;
+  let inFlight = false;
+  let request;
+  function schedule(retry = false) {
+    clearTimeout(timer);
+    if (suspended) return;
+    const kickoff = nextWakeupDelay(current, Date.now(), LIVE_KICKOFF_BUFFER_MS);
+    const delay = current.anyLive || retry ? LIVE_POLL_MS : kickoff;
+    if (delay !== null) timer = setTimeout(poll, delay === 0 && request ? LIVE_POLL_MS :
+      Math.min(delay, 2147483647));
+  }
+  async function poll() {
+    if (suspended || inFlight) return;
+    inFlight = true;
+    request = new AbortController();
+    const signal = request.signal;
+    let retry = false;
+    let incomplete = false;
+    try {
+      const response = await fetch('/api/live.json', { signal });
+      if (!response.ok) throw new Error('Live-svar');
+      const next = await response.json();
+      if (signal.aborted) return;
+      const nextTime = sourceTime(next);
+      const currentTime = sourceTime(current);
+      incomplete = next.gameweek === current.gameweek && current.totalReported != null &&
+        next.totalReported == null && (next.sources ?? []).some(s => s.error &&
+          s.gw === current.gameweek && (s.family === 'live' || s.family === 'picks'));
+      if (incomplete || !Array.isArray(next.myPlayers) || !Array.isArray(next.matches) || !Array.isArray(next.leagues) ||
+          (current.gameweek != null && (next.gameweek == null || next.gameweek < current.gameweek)) ||
+          (next.gameweek === current.gameweek && nextTime != null && currentTime != null && nextTime < currentTime)) {
+        throw new Error('Utdatert eller ufullstendig live-svar');
+      }
+      render(next);
+      current = next;
+    } catch {
+      if (signal.aborted) return;
+      retry = true;
+      const reason = incomplete ? 'Siste svar mangler poenggrunnlag.' : 'Oppdateringen mislyktes.';
+      setText('live-updated', liveUpdatedText(sourceText(current), reason));
+    } finally {
+      inFlight = false;
+      schedule(retry);
+    }
+  }
+  window.addEventListener('pagehide', () => {
+    suspended = true;
+    clearTimeout(timer);
+    request?.abort();
+  });
+  window.addEventListener('pageshow', () => {
+    if (!suspended) return;
+    suspended = false;
+    schedule();
+  });
+
+  render(current);
+  restoreTable();
+  table.addEventListener('click', event => {
+    if (event.target.closest('button')) rememberTable(event);
+  });
+  schedule();
 })();
+
 
 // Modul 4: AI-rådgiver på /lag.
 (function () {
@@ -817,29 +1296,30 @@ function initEdgeFades(el, prefix) {
   const out = document.getElementById('ai-advice-result');
   if (!btn || !out) return;
 
-
   btn.addEventListener('click', async () => {
-    btn.disabled = true;
+    // Behold tastaturfokus mens vi venter. Ikke flytt det tilbake hvis brukeren går videre.
+    if (btn.getAttribute('aria-disabled') === 'true') return;
+    btn.setAttribute('aria-disabled', 'true');
     btn.textContent = 'Tenker …';
     out.hidden = false;
     // Tre prikker som animeres bak prefers-reduced-motion; ellers ren tekst.
     out.innerHTML = '<p class="loading">Henter råd <span class="dots"><i></i><i></i><i></i></span></p>';
     try {
-      const res = await fetch('/api/ai-rad', { method: 'POST' });
+      const res = await fetch('/api/ai-rad', { method: 'POST', signal: AbortSignal.timeout(20000) });
       const data = await res.json();
       if (!res.ok) {
         out.textContent = data.error || 'Noe gikk galt.';
       } else {
-        out.innerHTML = data.text
+        out.innerHTML = data.text.replace(/(\d+)\.(\d+)/g, '$1,$2')
           .split('\n')
           .filter((l) => l.trim())
           .map((l) => '<p>' + escapeHtml(l).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>') + '</p>')
           .join('');
       }
     } catch {
-      out.textContent = 'Nettverksfeil — prøv igjen.';
+      out.textContent = 'Vi fikk ikke svar. Prøv igjen eller bruk anbefalingene over.';
     } finally {
-      btn.disabled = false;
+      btn.removeAttribute('aria-disabled');
       btn.textContent = 'Spør AI om råd';
     }
   });
@@ -873,6 +1353,8 @@ function initEdgeFades(el, prefix) {
   function apply(mode) {
     const theme = resolveTheme(mode === 'auto' ? null : mode, media.matches);
     document.documentElement.setAttribute('data-theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
     btn.dataset.mode = mode;
     btn.setAttribute('aria-label', THEME_LABELS[mode]);
     btn.title = THEME_LABELS[mode];
@@ -905,20 +1387,38 @@ function initEdgeFades(el, prefix) {
 // reglene. Serveren (validateScenario i scenarios.js) er alltid fasit —
 // dette er bare umiddelbar tilbakemelding i UI-et. ok: true/false/null
 // (null = kan ikke avgjøres, f.eks. ukjent salgspris).
-function plannerRules({ out, inn, bank, squad }) {
+function plannerRules({ out, inn, bank, squad = [], maxPerClub = 3 }) {
   if (!out || !inn) return [];
-  const budsjettOk =
-    out.sellPrice != null && inn.pris != null && bank != null
-      ? out.sellPrice + bank >= inn.pris
-      : null;
-  const sammeKlubb = (squad || []).filter(
-    (s) => s.lagKode != null && s.lagKode === inn.lagKode && s.id !== out.id,
-  ).length;
+  const id = p => p.lagId ?? p.lagKode;
+  const players = [...squad.filter(p => p.id !== out.id), inn];
+  const counts = new Map();
+  for (const player of players) {
+    const club = id(player);
+    if (club != null) counts.set(club, (counts.get(club) ?? 0) + 1);
+  }
+  const over = [...counts.values()].some(count => count > maxPerClub);
+  const same = out.pos != null && out.pos === inn.pos;
+  const owned = squad.some(p => p.id === inn.id);
+  const left = plannerBank(out, inn, bank);
   return [
-    { kode: 'posisjon', ok: out.pos === inn.pos, tekst: 'Samme posisjon' },
-    { kode: 'budsjett', ok: budsjettOk, tekst: 'Innenfor budsjett (salgspris + bank)' },
-    { kode: 'klubbtak', ok: sammeKlubb + 1 <= 3, tekst: 'Maks 3 fra samme klubb' },
+    { kode: 'eierskap', ok: !owned, tekst: owned ? 'Allerede i troppen. Velg en annen spiller.' : 'Ny spiller i troppen' },
+    { kode: 'posisjon', ok: same, tekst: same ? 'Samme posisjon' : 'Velg en spiller i samme posisjon.' },
+    { kode: 'budsjett', ok: left == null ? null : left >= 0,
+      tekst: left == null ? 'Mangler pris eller bank. Budsjettet kan ikke kontrolleres.'
+        : left < 0 ? 'Mangler £' + display.price(-left) + ' mill. Velg en rimeligere spiller.' : 'Pris innenfor budsjettet' },
+    { kode: 'klubbtak', ok: over ? false : players.some(p => id(p) == null) ? null : true,
+      tekst: over ? 'Maks ' + maxPerClub + ' fra samme klubb. Velg en annen klubb.'
+        : players.some(p => id(p) == null) ? 'Ukjent klubbtilhørighet.' : 'Høyst ' + maxPerClub + ' fra samme klubb' },
   ];
+}
+
+function plannerBank(out, inn, bank) {
+  return [out.sellPrice, bank, inn.pris].every(Number.isInteger) ? out.sellPrice + bank - inn.pris : null;
+}
+
+function plannerCost(data, event) {
+  if (data.freeTransfers == null || data.hitCost == null || event !== data.event) return null;
+  return data.freeTransfers > 0 ? 0 : data.hitCost;
 }
 
 // Modul 7: Utvidbare rader (/overganger) — per-runde-detaljene for et bytte.
@@ -945,242 +1445,390 @@ function plannerRules({ out, inn, bank, squad }) {
   });
 })();
 
-// Modul 8: Hva hvis-planleggeren (/overganger). Datagrunnlaget hentes lazy
-// ved første åpning — en sidevisning koster aldri payloaden. Reglene speiles
-// med plannerRules(); serveren er fasit ved lagring.
+function fixtureLabel(gw, count, complete) {
+  if (!Number.isInteger(gw) || gw < 1 || gw > 38) return 'Velg en gyldig runde';
+  const label = !complete || count == null ? 'kamp uavklart' : count === 0 ? 'ingen kamp'
+    : count === 1 ? '1 kamp' : display.number(count) + ' kamper';
+  return 'R' + gw + ' · ' + label;
+}
+
+// Plan- og alternativsøket deler spillerlisten, også mens den hentes.
 (function () {
   'use strict';
   const root = document.getElementById('planner-root');
   if (!root) return;
+  const byId = id => document.getElementById(id);
+  const expired = deadlinePassed;
+  const saved = window.history.state?.savedScenario;
+  if (saved && window.location.hash === '#scenario-' + saved) {
+    window.history.replaceState(null, '', window.location.href);
+    const scenario = byId('scenario-' + saved);
+    if (scenario) {
+      const state = scenario.querySelector('[role=status]');
+      state.textContent = 'Simuleringen «' + scenario.querySelector('h3').textContent.trim() +
+        '» er lagret. Ingen bytter er sendt til FPL.';
+      state.tabIndex = -1;
+      state.classList.add('save-confirmation');
+      window.addEventListener('pageshow', () => {
+        // Vent til nettleseren har gjenopprettet posisjonen fra den gamle siden.
+        requestAnimationFrame(() => {
+          state.focus({ preventScroll: true });
+          state.scrollIntoView({ block: 'center' });
+          window.history.scrollRestoration = 'auto';
+        });
+      }, { once: true });
+    }
+  }
+  const POS = { 1: 'Keeper', 2: 'Forsvar', 3: 'Midtbane', 4: 'Angrep' };
+  const money = n => n == null ? 'Ukjent' : '£' + display.price(n) + ' mill.';
+  const player = id => data.players.find(p => p.id === Number(id));
+  const member = id => data.squad.find(p => p.id === Number(id));
+  let data, request, out, inn, saving = false;
+  // Samme nøkkel for samme valg etter et avbrudd, selv om brukeren undersøker andre kandidater i mellomtiden.
+  const keys = new Map();
 
-  const POS = { 1: 'K', 2: 'F', 3: 'M', 4: 'A' };
-  const STATUS = { a: 'Tilgjengelig', d: 'Tvilsom', i: 'Skadet', s: 'Utestengt', u: 'Utilgjengelig', n: 'Ikke i troppen' };
-  const pris = (n) => (n == null ? '–' : (n / 10).toFixed(1));
-  const tall = (n) => (n == null ? '–' : String(n));
-
-  let data = null;
-  let ut = null;
-  let inn = null;
-
-  // Deles av planleggeren og «egen kandidat»-søket i detaljradene.
-  async function ensureData() {
-    if (data) return data;
-    const res = await fetch(root.dataset.endpoint);
-    if (!res.ok) throw new Error(String(res.status));
-    data = await res.json();
-    return data;
+  function ensureData() {
+    if (!request) request = fetch(root.dataset.endpoint).then(async response => {
+      if (!response.ok) throw Error('Spillerlisten er utilgjengelig');
+      data = await response.json();
+    }).catch(error => {
+      request = null;
+      throw error;
+    });
+    return request;
   }
 
-  root.addEventListener('click', async (e) => {
-    const load = e.target.closest('#planner-load');
-    if (load) {
-      load.disabled = true;
-      load.textContent = 'Henter …';
-      try {
-        await ensureData();
-        renderControls();
-      } catch {
-        load.disabled = false;
-        load.textContent = 'Kunne ikke hente — prøv igjen';
-      }
-      return;
-    }
-    const hit = e.target.closest('li[data-id]');
-    if (hit) {
-      inn = data.players.find((p) => p.id === Number(hit.dataset.id)) ?? null;
-      const search = document.getElementById('planner-search');
-      if (search && inn) search.value = inn.navn;
-      const box = document.getElementById('planner-hits');
-      if (box) box.innerHTML = '';
-      renderCompare();
-    }
-  });
+  function matches(q, attr) {
+    const query = q.trim().toLowerCase();
+    if (query.length < 2) return '';
+    const hits = data.players.filter(p => p.navn.toLowerCase().includes(query));
+    return hits.slice(0, 12).map(p =>
+      `<li ${attr}="${p.id}"><button type="button">${escapeHtml(p.navn)}
+        <span class="dim">${escapeHtml(p.lag ?? '?')} / ${POS[p.pos] ?? '?'} / ${money(p.pris)}</span></button></li>`
+    ).join('') || '<li>Ingen treff. Prøv et annet navn.</li>';
+  }
+
+  function status(p) {
+    return escapeHtml(p.statusTekst ?? 'Ukjent status');
+  }
 
   function renderControls() {
-    root.innerHTML = [
-      '<div class="planner-grid">',
-      '<label>Ut av laget',
-      '<select id="planner-out"><option value="">Velg spiller …</option>',
-      data.squad
-        .map((s) => `<option value="${s.id}">${escapeHtml(s.navn)} (${POS[s.pos] ?? '?'} · selges for ${pris(s.sellPrice)})</option>`)
-        .join(''),
-      '</select></label>',
-      '<label>Inn i laget',
-      '<input type="search" id="planner-search" placeholder="Søk spiller …" autocomplete="off">',
-      '</label></div>',
-      '<ul id="planner-hits" class="planner-hits"></ul>',
-      '<div id="planner-compare"></div>',
-    ].join('');
-    document.getElementById('planner-out').addEventListener('change', (e) => {
-      ut = data.squad.find((s) => s.id === Number(e.target.value)) ?? null;
-      renderCompare();
-    });
-    document.getElementById('planner-search').addEventListener('input', (e) => {
-      renderHits(e.target.value);
-    });
-  }
-
-  function renderHits(q) {
-    const box = document.getElementById('planner-hits');
-    const query = q.trim().toLowerCase();
-    if (query.length < 2) {
-      box.innerHTML = '';
+    const info = data.basis?.sourceGw ? 'Grunnlag fra runde ' + data.basis.sourceGw + '. ' : '';
+    const stale = data.sources?.filter(source => source.error || source.stale).map(source => source.label);
+    const warning = [data.warning, stale?.length ? 'Sjekk datagrunnlaget for ' + [...new Set(stale)].join(', ') + '.' : ''].filter(Boolean).join(' ');
+    const intro = `<p class="dim" tabindex="-1" id="planner-info">${info}Bank før bytte <strong>${money(data.bank)}</strong></p>
+      ${warning ? '<p class="source-warning">' + escapeHtml(warning) + '</p>' : ''}`;
+    if (!data.event || !data.squad.length || !data.basis?.inherited) {
+      root.innerHTML = intro + '<p>Planleggeren trenger en kommende frist og en tropp før fristen.</p>';
+      byId('planner-info').focus();
       return;
     }
-    box.innerHTML = data.players
-      .filter((p) => p.navn.toLowerCase().includes(query))
-      .slice(0, 8)
-      .map((p) => `<li data-id="${p.id}"><button type="button">${escapeHtml(p.navn)} <span class="dim">${escapeHtml(p.lag ?? '?')} · ${POS[p.pos] ?? '?'} · ${pris(p.pris)}</span></button></li>`)
-      .join('');
+    root.innerHTML = intro + `
+      <div class="planner-grid">
+        <label>Spiller ut
+          <select id="planner-out"><option value="">Velg fra troppen</option>
+          ${data.squad.map(p => `<option value="${p.id}">${escapeHtml(p.navn)} / ${POS[p.pos] ?? '?'} / ${money(p.sellPrice)}</option>`).join('')}
+          </select>
+        </label>
+        <label>Spiller inn
+          <input type="search" id="planner-search" disabled placeholder="Skriv minst to tegn" autocomplete="off">
+        </label>
+      </div>
+      <ul id="planner-hits" class="planner-hits"></ul>
+      <div id="planner-details" hidden>
+        <div id="planner-compare" tabindex="-1" data-expiring></div>
+        <form id="planner-save" class="planner-save">
+          <label>Runde <input id="planner-event" type="number" required min="${data.event}" max="${data.maxEvent}" value="${data.event}"></label>
+          <label>Navn på scenarioet <input id="planner-name" required pattern=".*\\S.*" maxlength="60" autocomplete="off"></label>
+          <button type="submit" class="action" id="planner-save-btn">Lagre scenario</button>
+        </form>
+        <div id="planner-field-error" role="status"></div>
+        <p id="planner-save-msg" role="status"></p>
+      </div>`;
+    byId('planner-out').addEventListener('change', e => {
+      out = member(e.target.value);
+      byId('planner-search').disabled = !out;
+      if (inn) renderCompare();
+    });
+    byId('planner-search').addEventListener('input', e => {
+      inn = null;
+      byId('planner-details').hidden = true;
+      byId('planner-hits').innerHTML = matches(e.target.value, 'data-id');
+    });
+    byId('planner-event').addEventListener('input', renderCompare);
+    byId('planner-name').addEventListener('input', () => { if (!expired()) byId('planner-save-msg').textContent = ''; });
+    const form = byId('planner-save');
+    // Bruk nettleserens validering, men gi første ugyldige felt norsk veiledning.
+    form.addEventListener('invalid', e => {
+      e.preventDefault();
+      if (form.querySelector(':invalid') !== e.target) return;
+      clearFieldError();
+      const field = e.target;
+      byId('planner-field-error').textContent = field.id === 'planner-name'
+        ? 'Gi scenarioet et navn.'
+        : 'Skriv et helt rundenummer fra ' + field.min + ' til ' + field.max + '.';
+      field.setAttribute('aria-invalid', 'true');
+      field.setAttribute('aria-describedby', 'planner-field-error');
+      field.focus();
+    }, true);
+    form.addEventListener('input', e => {
+      if (e.target.hasAttribute('aria-invalid') && e.target.validity.valid) clearFieldError();
+    });
+    form.addEventListener('submit', saveScenario);
   }
 
-  function statusText(p) {
-    const label = STATUS[p.status] ?? '–';
-    return p.status === 'd' && p.sjanse != null ? `${label} (${p.sjanse} %)` : label;
+  function clearFieldError() {
+    const field = byId('planner-save').querySelector('[aria-invalid]');
+    field?.removeAttribute('aria-invalid');
+    field?.removeAttribute('aria-describedby');
+    byId('planner-field-error').textContent = '';
   }
 
-  function renderCompare() {
-    const box = document.getElementById('planner-compare');
-    if (!ut || !inn) {
-      box.innerHTML = '';
-      return;
-    }
-    const utSpiller = data.players.find((p) => p.id === ut.id) ?? {};
-    const rad = (label, a, b) => `<tr><th>${label}</th><td class="num">${a}</td><td class="num">${b}</td></tr>`;
-    const regler = plannerRules({ out: ut, inn, bank: data.bank, squad: data.squad });
-    box.innerHTML = [
-      '<div class="table-scroll"><table class="data compare"><caption class="sr-only">Sammenligning ut mot inn</caption>',
-      `<thead><tr><th></th><th class="num">Ut: ${escapeHtml(ut.navn)}</th><th class="num">Inn: ${escapeHtml(inn.navn)}</th></tr></thead>`,
-      '<tbody>',
-      rad('Pris (£m)', pris(utSpiller.pris), pris(inn.pris)),
-      rad('Salgspris (£m)', pris(ut.sellPrice), '–'),
-      rad('Form', tall(utSpiller.form), tall(inn.form)),
-      rad('Forventet poeng', tall(utSpiller.epNext), tall(inn.epNext)),
-      rad('FDR neste 3', utSpiller.fdr3 == null ? '–' : utSpiller.fdr3.toFixed(1), inn.fdr3 == null ? '–' : inn.fdr3.toFixed(1)),
-      rad('Eid av (%)', tall(utSpiller.eid), tall(inn.eid)),
-      rad('Status', statusText(utSpiller), statusText(inn)),
-      '</tbody></table></div>',
-      '<ul class="rule-check">',
-      regler
-        .map((r) => `<li class="${r.ok === true ? 'ok' : r.ok === false ? 'brudd' : ''}">${r.ok === true ? '✓' : r.ok === false ? '✕' : '?'} ${escapeHtml(r.tekst)}</li>`)
-        .join(''),
-      '</ul>',
-      `<p class="dim">Bank: ${pris(data.bank)} £m · reglene sjekkes endelig ved lagring.</p>`,
-      '<div class="planner-save">',
-      '<input id="planner-name" maxlength="60" placeholder="Navn (f.eks. Plan A)" aria-label="Navn på scenarioet">',
-      `<input id="planner-event" type="number" min="1" max="38" value="${Number(data.event) || 1}" aria-label="Runde">`,
-      '<button type="button" class="btn-link" id="planner-save-btn">Lagre som scenario</button>',
-      '<span id="planner-save-msg" class="dim" role="status"></span>',
-      '</div>',
-    ].join('');
-    for (const scroll of box.querySelectorAll('.table-scroll')) {
-      initEdgeFades(scroll, 'table-fade');
-    }
-    document.getElementById('planner-save-btn').addEventListener('click', saveScenario);
+  function selectPlayer(p) {
+    inn = p;
+    byId('planner-search').value = p?.navn ?? '';
+    byId('planner-hits').replaceChildren();
+    renderCompare();
   }
 
-  async function saveScenario() {
-    const msg = document.getElementById('planner-save-msg');
-    const btn = document.getElementById('planner-save-btn');
-    btn.disabled = true;
-    msg.textContent = 'Lagrer …';
-    try {
-      const res = await fetch('/api/scenarier', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: document.getElementById('planner-name').value,
-          event: Number(document.getElementById('planner-event').value),
-          moves: [{ out: ut.id, in: inn.id }],
-        }),
-      });
-      if (res.status === 201) {
-        window.location.reload(); // scenariolista rendres av serveren
+  async function openPlanner(revision) {
+    if (saving || expired()) return;
+    const button = byId('planner-load');
+    if (button) {
+      if (button.disabled) return;
+      button.disabled = true;
+      button.textContent = 'Henter troppen …';
+      try {
+        await ensureData();
+        if (expired()) return;
+        renderControls();
+      } catch {
+        button.disabled = false;
+        button.textContent = 'Kunne ikke hente troppen. Prøv igjen';
+        button.focus();
         return;
       }
-      const body = await res.json().catch(() => ({}));
-      msg.textContent = (body.errors ?? []).map((e) => e.message).join(' ') || 'Kunne ikke lagre.';
-    } catch {
-      msg.textContent = 'Kunne ikke lagre — prøv igjen.';
     }
-    btn.disabled = false;
+    if (!byId('planner-out')) return;
+    clearFieldError();
+    const query = new URLSearchParams(window.location.search);
+    const params = revision?.dataset;
+    out = member(params?.out ?? query.get('ut'));
+    byId('planner-out').value = out?.id ?? '';
+    byId('planner-search').disabled = !out;
+    byId('planner-name').value = params ? (params.name.slice(0, 47) + ' (ny versjon)') : '';
+    byId('planner-event').value = Math.max(data.event, Number(params?.event) || 0);
+    selectPlayer(out && player(params?.in ?? query.get('inn')));
+    byId(out ? 'planner-search' : 'planner-out').focus();
   }
 
-  // «Egen kandidat» i detaljradene: søk i samme spillerliste som
-  // planleggeren (hentes ved behov), poengene hentes fra /api/alternativ.json.
-  document.addEventListener('input', async (e) => {
-    const input = e.target.closest('.alt-sok');
-    if (!input) return;
-    const hits = input.closest('.alt-egen').querySelector('.alt-hits');
-    const query = input.value.trim().toLowerCase();
-    if (query.length < 2) {
-      hits.innerHTML = '';
-      return;
+  document.addEventListener('click', e => {
+    const revision = e.target.closest('[data-revise]');
+    if (revision || e.target.closest('#planner-load')) openPlanner(revision);
+    const hit = e.target.closest('#planner-hits li[data-id]');
+    if (hit) {
+      selectPlayer(player(hit.dataset.id));
+      byId('planner-compare').focus();
     }
-    try {
-      await ensureData();
-    } catch {
-      hits.innerHTML = '<li class="dim">Kunne ikke hente spillerlisten — prøv igjen.</li>';
-      return;
-    }
-    hits.innerHTML = data.players
-      .filter((p) => p.navn.toLowerCase().includes(query))
-      .slice(0, 6)
-      .map((p) => `<li data-alt-id="${p.id}"><button type="button">${escapeHtml(p.navn)} <span class="dim">${escapeHtml(p.lag ?? '?')} · ${pris(p.pris)}</span></button></li>`)
-      .join('');
   });
 
-  document.addEventListener('click', async (e) => {
+  function renderCompare() {
+    if (expired()) return;
+    byId('planner-details').hidden = !out || !inn;
+    if (!out || !inn) return;
+    const gw = byId('planner-event').valueAsNumber;
+    const current = player(out.id) ?? {};
+    const checks = plannerRules({ ...data, out, inn });
+    const invalid = checks.filter(check => check.ok === false);
+    const unknown = checks.filter(check => check.ok == null);
+    const future = gw !== data.event;
+    const count = p => data.matchCounts?.[p.lagId]?.[gw];
+    const schedule = p => fixtureLabel(gw, count(p), data.scheduleComplete);
+    const warning = !data.scheduleComplete || count(inn) == null ? 'Kamp uavklart'
+      : count(inn) === 0 ? 'Ingen kamp for spilleren du kjøper' : '';
+    const open = data.warning || unknown.length || future;
+    const cost = plannerCost(data, gw);
+    const bank = plannerBank(out, inn, data.bank);
+    const row = (label, a, b) => `<tr><th scope="row">${label}</th><td class="num">${a}</td><td class="num">${b}</td></tr>`;
+    const reasons = [...invalid, ...unknown].map(r => `<li>${escapeHtml(r.tekst)}</li>`).join('');
+    const summary = invalid.length ? 'Byttet bryter med reglene' : warning || (open ? 'Byttet er uavklart' : 'Byttet passer i dagens tropp');
+    const panel = byId('planner-compare');
+    const expanded = panel.querySelector('details')?.open;
+    const end = Math.min(data.event + 2, data.maxEvent);
+    const period = data.event === end ? 'R' + end : 'R' + data.event + '–' + end;
+    const estimate = p => count(p) === 0 ? 'Ingen kamp' : p.epNext == null ? 'Ukjent' : display.number(p.epNext);
+    panel.innerHTML = `
+      <h3>${summary}</h3>
+      ${reasons ? `<ul class="source-warning">${reasons}</ul>` : ''}
+      ${future ? '<p class="source-warning">Vi bruker dagens priser og tropp. Senere bytter kan endre grunnlaget.</p>' : ''}
+      <dl class="exchange">
+        <div><dt>Ut / ${escapeHtml(out.navn)}</dt><dd>${money(out.sellPrice)}</dd><dd class="dim">${schedule(current)}</dd></div>
+        <div><dt>Inn / ${escapeHtml(inn.navn)}</dt><dd>${money(inn.pris)}</dd><dd class="${warning ? 'dim source-warning' : 'dim'}">${schedule(inn)}</dd></div>
+        <div><dt>Bank etter bytte</dt><dd>${money(bank)}</dd></div>
+        <div><dt>${cost == null ? 'Poengtrekk ukjent' : 'Beregnet trekk'}</dt><dd>${cost == null ? '–' : display.number(cost) + ' poeng'}</dd></div>
+      </dl>
+      <p class="hint">${cost == null ? 'Vi mangler et sikkert grunnlag for gratisbytter i valgt runde.' :
+        'Beregnet med ' + display.number(data.freeTransfers) + (data.freeTransfers === 1 ? ' gratisbytte' : ' gratisbytter') + ' igjen, uten flere bytter eller chip.'}
+        Salgsprisen bygger på kjøpshistorikken. Serveren sjekker planen ved lagring.</p>
+      <details class="hint-details"${expanded ? ' open' : ''}><summary>Sammenlign spillerne før runde ${Number.isInteger(gw) ? gw : '–'}</summary>
+        ${future ? '<p>Poenganslag og kampvanskelighet gjelder fra R' + data.event + ' og vises bare når du velger den runden.</p>'
+          : !data.scheduleComplete ? '<p>Kampprogrammet er ufullstendig. Vi holder tilbake poenganslag og kampvanskelighet.</p>'
+            : '<p>Vanskelighet er snittet for oppførte kamper. Runder uten kamp teller ikke med.</p>'}
+        <div class="table-scroll"><table class="data compare"><caption class="sr-only">Sammenligning ut mot inn</caption>
+        <thead><tr><th scope="col">Måling</th><th scope="col" class="num">${escapeHtml(out.navn)}</th><th scope="col" class="num">${escapeHtml(inn.navn)}</th></tr></thead>
+        <tbody>
+        ${row('Nåpris (£ mill.)', display.price(current.pris), display.price(inn.pris))}
+        ${row('Form', display.number(current.form), display.number(inn.form))}
+        ${!future && data.scheduleComplete ? row('FPLs poenganslag R' + data.event, estimate(current), estimate(inn)) +
+          row('Vanskelighet ' + period, display.one(current.fdr3), display.one(inn.fdr3)) : ''}
+        ${row('Eid av (%)', display.number(current.eid), display.number(inn.eid))}
+        ${row('Spillerstatus nå', status(current), status(inn))}
+        </tbody></table></div>
+      </details>`;
+    byId('planner-save-btn').disabled = invalid.length > 0;
+    byId('planner-save-msg').textContent = '';
+  }
+
+  async function saveScenario(e) {
+    e.preventDefault();
+    if (saving || expired() || byId('planner-save-btn').disabled) return;
+    const msg = byId('planner-save-msg');
+    const choice = {
+      name: byId('planner-name').value.trim(), event: byId('planner-event').valueAsNumber,
+      moves: [{ out: out.id, in: inn.id }],
+    };
+    if (!choice.name) return;
+    const key = JSON.stringify(choice);
+    if (!keys.has(key)) keys.set(key, crypto.randomUUID());
+    saving = true;
+    const controls = root.querySelectorAll('select, input, button');
+    for (const el of controls) el.disabled = true;
+    msg.textContent = 'Lagrer simuleringen …';
+    try {
+      const response = await fetch('/api/scenarier', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...choice, requestId: keys.get(key) }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const body = await response.json();
+      if (response.ok && body.scenario?.id) {
+        window.history.scrollRestoration = 'manual';
+        window.history.replaceState({ savedScenario: body.scenario.id }, '', '/overganger#scenario-' + encodeURIComponent(body.scenario.id));
+        window.location.reload();
+        return;
+      }
+      const reason = (body.errors ?? []).map(err => err.message).join(' ');
+      msg.textContent = (reason || 'Kunne ikke lagre.') + ' Valgene står fortsatt i skjemaet. Sjekk dem og prøv igjen.';
+    } catch {
+      msg.textContent = 'Vi fikk ikke bekreftet lagringen. Prøv igjen med samme valg for å unngå duplikater. ';
+      const check = document.createElement('a');
+      check.href = '/overganger?vis=lagret#scenarier';
+      check.target = '_blank';
+      check.rel = 'noopener';
+      check.textContent = 'Sjekk lagrede scenarier i ny fane';
+      msg.append(check);
+    }
+    saving = false;
+    for (const el of controls) el.disabled = expired();
+    byId('planner-save-btn').focus();
+  }
+
+  const latest = new WeakMap();
+  document.addEventListener('input', async e => {
+    const input = e.target.closest('.alt-sok');
+    if (!input) return;
+    const box = input.closest('.alt-egen');
+    const hits = box.querySelector('.alt-hits');
+    const token = {};
+    latest.set(box, token);
+    box.querySelector('.alt-state').textContent = '';
+    hits.replaceChildren();
+    if (input.value.trim().length < 2) return;
+    try {
+      await ensureData();
+      if (latest.get(box) === token) hits.innerHTML = matches(input.value, 'data-alt-id');
+    } catch {
+      if (latest.get(box) === token) hits.textContent = 'Kunne ikke hente spillerlisten. Prøv igjen.';
+    }
+  });
+
+  document.addEventListener('click', async e => {
     const li = e.target.closest('li[data-alt-id]');
     if (!li) return;
     const box = li.closest('.alt-egen');
-    const resultater = box.querySelector('.alt-resultater');
-    const id = Number(li.dataset.altId);
-    const navn = data?.players.find((p) => p.id === id)?.navn ?? `Spiller ${id}`;
-    box.querySelector('.alt-hits').innerHTML = '';
+    const state = box.querySelector('.alt-state');
+    const candidate = player(li.dataset.altId);
+    const token = {};
+    latest.set(box, token);
+    box.querySelector('.alt-hits').replaceChildren();
     box.querySelector('.alt-sok').value = '';
+    box.querySelector('.alt-sok').focus();
+    state.textContent = 'Henter poeng for ' + candidate.navn + ' …';
     try {
-      const res = await fetch(`/api/alternativ.json?spiller=${id}&fra=${box.dataset.fra}&til=${box.dataset.til}`);
-      if (!res.ok) throw new Error(String(res.status));
+      const res = await fetch(`/api/alternativ.json?spiller=${candidate.id}&fra=${box.dataset.fra}&til=${box.dataset.til}`);
+      if (!res.ok) throw Error();
       const r = await res.json();
-      const delta = r.points - Number(box.dataset.innpoints);
-      resultater.insertAdjacentHTML(
-        'beforeend',
-        `<li>${escapeHtml(navn)} — ${r.points} p (${delta > 0 ? '+' + delta : delta} mot ditt valg)</li>`,
-      );
+      if (latest.get(box) !== token) return;
+      const item = document.createElement('li');
+      const points = box.dataset.innpoints;
+      const diff = r.points != null && points !== '' ? display.signed(r.points - Number(points)) + ' mot ditt valg' : 'Kan ikke sammenlignes';
+      const coverage = r.coverage ? ` (${r.coverage.observed} av ${r.coverage.expected} runder)` : '';
+      item.textContent = candidate.navn + ' / ' + display.number(r.points) + ' poeng' + coverage + '. ' + diff +
+        (r.unchecked?.length ? '. Foreløpige tall' : '');
+      box.querySelector('.alt-resultater').prepend(item);
+      state.textContent = 'La til ' + candidate.navn + ' i sammenligningen.';
     } catch {
-      resultater.insertAdjacentHTML('beforeend', '<li>Kunne ikke hente poengene — prøv igjen.</li>');
+      if (latest.get(box) === token) state.textContent = 'Kunne ikke hente poeng for ' + candidate.navn + '. Prøv igjen.';
     }
   });
 
-  // Slett-knappene i scenariolista (server-rendret, utenfor planner-root).
-  document.addEventListener('click', async (e) => {
+  document.addEventListener('click', async e => {
     const del = e.target.closest('[data-scenario-delete]');
-    if (!del) return;
+    if (!del || del.disabled) return;
+    const entry = del.closest('.scenario');
+    const name = entry.querySelector('strong').textContent;
+    if (!window.confirm('Slette simuleringen «' + name + '»? Dette kan ikke angres.')) return;
     del.disabled = true;
+    const message = entry.querySelector('[role="status"]');
+    message.textContent = 'Sletter …';
     try {
-      const res = await fetch(`/api/scenarier/${encodeURIComponent(del.dataset.scenarioDelete)}`, {
-        method: 'DELETE',
+      const res = await fetch('/api/scenarier/' + encodeURIComponent(del.dataset.scenarioDelete), {
+        method: 'DELETE', signal: AbortSignal.timeout(20000),
       });
       if (res.status === 204) {
-        del.closest('.scenario')?.remove();
+        const next = entry.nextElementSibling?.querySelector('[data-scenario-delete]');
+        entry.remove();
+        const result = byId('scenario-state');
+        result.textContent = 'Slettet «' + name + '».';
+        (next || result).focus();
         return;
       }
-    } catch {
-      // faller gjennom til re-aktivering
-    }
+    } catch { /* Behold raden så brukeren kan prøve på nytt. */ }
+    message.textContent = 'Sletting er ikke bekreftet. Last inn siden på nytt eller prøv igjen.';
     del.disabled = false;
+    del.focus();
   });
+
+  if (window.location.hash === '#planlegger' && new URLSearchParams(window.location.search).has('ut')) openPlanner();
 })();
 
-// Modul 9: rival-valget paa /liga huskes (v1.6.0). Ren beslutningsfunksjon
-// (testes i test/app-client.test.js) + init som lagrer valget i
-// localStorage og redirecter EN gang naar siden aapnes uten ?rival=.
-// Param i URL-en treffer alltid store-grenen, saa redirect kan aldri loope.
-function rivalNavAction({ search, stored, validIds }) {
-  const m = /[?&]rival=(\d+)/.exec(search || '');
-  if (m) return { type: 'store', value: m[1] };
-  if (stored && validIds.has(stored)) return { type: 'redirect', to: '/liga?rival=' + stored };
+// En eksplisitt lenke har forrang. Minne og navigasjon gjelder valgt liga.
+function rivalNavAction({ search, stored, validIds, leagueId, selected }) {
+  const params = new URLSearchParams(search);
+  const requested = params.get('rival');
+  if (leagueId) params.set('league', leagueId);
+  function url(value) {
+    if (value) params.set('rival', value);
+    else params.delete('rival');
+    const query = params.toString();
+    return '/liga' + (query ? '?' + query : '');
+  }
+  if (requested !== null) {
+    if (validIds.has(requested)) return { type: 'store', value: requested };
+    return { type: 'normalize', to: url(validIds.has(selected) ? selected : null) };
+  }
+  if (stored && validIds.has(stored)) return { type: 'redirect', to: url(stored) };
   if (stored) return { type: 'clear' };
   return { type: 'none' };
 }
@@ -1189,194 +1837,152 @@ function rivalNavAction({ search, stored, validIds }) {
   const select = document.getElementById('rival-select');
   if (!select) return;
   const form = document.getElementById('rival-form');
-  select.addEventListener('change', () => {
-    if (form) form.submit();
-  });
-
+  const leagueId = form.elements.league?.value;
+  const key = form.dataset.scope ? 'fpl-rival:v2:' + form.dataset.scope : null;
   let stored = null;
+  try { if (key) stored = localStorage.getItem(key); } catch { /* Valget ligger i adressen. */ }
+  const validIds = new Set(Array.from(select.options).map(o => o.value).filter(Boolean));
+  if (!validIds.size) return;
+  const action = rivalNavAction({ search: location.search, stored, validIds, leagueId, selected: select.value });
   try {
-    stored = localStorage.getItem('fpl-rival');
-  } catch {
-    return; // localStorage utilgjengelig (privat modus) - dropdownen virker fortsatt
-  }
-  const validIds = new Set(Array.from(select.options).map((o) => o.value));
-  const action = rivalNavAction({ search: location.search, stored, validIds });
-  try {
-    if (action.type === 'store') localStorage.setItem('fpl-rival', action.value);
-    else if (action.type === 'clear') localStorage.removeItem('fpl-rival');
-  } catch {
-    return;
-  }
+    if (key && action.type === 'store') localStorage.setItem(key, action.value);
+    else if (key && (action.type === 'clear' || action.type === 'normalize')) localStorage.removeItem(key);
+  } catch { /* Navigasjon og skjema fungerer uten lagring. */ }
+  if (action.type === 'normalize') history.replaceState(history.state, '', action.to);
   if (action.type === 'redirect') location.replace(action.to);
 })();
 
-// Modul 9: Spillerkort-modalen (/spillere). Henter lazy fra /api/spiller/:id
-// ved klikk — én gang per spiller per sidevisning (serveren cacher 30 min).
+// Last bare kortet brukeren åpner. Et sent svar kan fylle hurtigbufferen.
 (function () {
   'use strict';
 
   const root = document.getElementById('spillerkort');
   if (!root) return;
+  for (const button of document.querySelectorAll('#players-table .js-spillerkort')) button.disabled = false;
 
   const body = document.getElementById('spillerkort-body');
-  const tittel = document.getElementById('spillerkort-tittel');
-  const lukkKnapp = document.getElementById('spillerkort-lukk');
+  const title = document.getElementById('spillerkort-tittel');
+  const close = document.getElementById('spillerkort-lukk');
   const dialog = root.querySelector('[role="dialog"]');
   const cache = new Map();
-  let utloser = null;
+  let source;
+  let locked = [];
+  let closing = false;
+  let request = 0;
 
-  function shirtFor(data) {
-    return shirtHtmlFor(data.lag && data.lag.id, data.erKeeper);
-  }
-
-  function fokuserbare() {
-    return [...dialog.querySelectorAll('button, [href], input, select, textarea, [tabindex]')]
-      .filter((el) => !el.disabled && el.tabIndex !== -1);
-  }
-
-  function apne(knapp) {
-    utloser = knapp;
+  function open(id, trigger) {
+    source = trigger;
     root.hidden = false;
+    root.scrollTop = 0;
     document.body.classList.add('modal-apen');
-    lukkKnapp.focus();
+    for (let node = root; node !== document.body; node = node.parentElement) {
+      for (const sibling of node.parentElement.children) {
+        if (sibling !== node && !sibling.inert) {
+          sibling.inert = true;
+          locked.push(sibling);
+        }
+      }
+    }
+    close.focus({ preventScroll: true });
+    show(id, trigger?.textContent.trim());
   }
 
-  function lukk() {
+  function hide() {
+    request++;
+    closing = false;
     root.hidden = true;
     document.body.classList.remove('modal-apen');
-    if (utloser) utloser.focus();
-    utloser = null;
+    for (const sibling of locked) sibling.inert = false;
+    locked = [];
+    const target = source?.isConnected && !source.closest('[hidden]')
+      ? source : document.querySelector('[data-fane][aria-selected="true"]');
+    target?.focus({ preventScroll: true });
+    source = null;
   }
 
-  async function vis(id, navn) {
-    tittel.textContent = navn || 'Spillerkort';
+  function render(data) {
+    title.textContent = data.fulltNavn || data.navn || 'Spillerkort';
+    body.innerHTML = playerCardHtml(data, shirtTemplate(data.lag?.id, data.erKeeper)?.innerHTML ?? '');
+  }
+
+  async function show(id, name) {
+    const active = ++request;
+    title.textContent = name || 'Spillerkort';
     if (cache.has(id)) {
-      const data = cache.get(id);
-      tittel.textContent = data.fulltNavn;
-      body.innerHTML = playerCardHtml(data, shirtFor(data));
+      render(cache.get(id));
       return;
     }
-
-    body.innerHTML = '<p class="loading">Henter spillerkort <span class="dots"><i></i><i></i><i></i></span></p>';
+    body.innerHTML = '<p class="loading" role="status">Henter spillerkort …</p>';
     try {
       const res = await fetch('/api/spiller/' + encodeURIComponent(id));
+      if (!res.ok) throw Error('Kunne ikke hente spillerkortet');
       const data = await res.json();
-      if (!res.ok) {
-        body.innerHTML = '<p class="empty">' + escapeHtml(data.error || 'Fikk ikke hentet spillerkortet — prøv igjen.') + '</p>';
-        return;
-      }
       cache.set(id, data);
-      tittel.textContent = data.fulltNavn;
-      body.innerHTML = playerCardHtml(data, shirtFor(data));
+      if (active === request) render(data);
     } catch {
-      body.innerHTML = '<p class="empty">Fikk ikke hentet spillerkortet — prøv igjen.</p>';
+      if (active !== request) return;
+      body.innerHTML = '<p class="empty">Kunne ikke hente spillerkortet.</p>' +
+        '<button type="button" class="btn-quiet" id="spillerkort-retry">Prøv igjen</button>';
+      body.querySelector('#spillerkort-retry').addEventListener('click', () => {
+        close.focus({ preventScroll: true });
+        show(id, name);
+      });
     }
   }
 
-  document.addEventListener('click', (e) => {
-    const knapp = e.target.closest && e.target.closest('.js-spillerkort');
-    if (knapp) {
-      e.preventDefault();
-      apne(knapp);
-      vis(knapp.dataset.id, knapp.textContent.trim());
-      return;
+  function sync() {
+    const id = history.state?.playerCard;
+    if (id && root.hidden) {
+      const trigger = [...document.querySelectorAll('.js-spillerkort')].find(
+        button => button.dataset.id === id && !button.closest('[hidden]'),
+      );
+      open(id, trigger);
+    } else if (!id && !root.hidden) {
+      hide();
     }
-    if (!root.hidden && e.target.hasAttribute && e.target.hasAttribute('data-modal-close')) lukk();
+  }
+
+  document.addEventListener('click', event => {
+    const trigger = event.target.closest('.js-spillerkort');
+    if (trigger && root.hidden) {
+      const id = trigger.dataset.id;
+      history.pushState({ ...history.state, playerCard: id }, '');
+      open(id, trigger);
+    }
+    if (!root.hidden && event.target.hasAttribute('data-modal-close')) requestClose();
   });
 
-  lukkKnapp.addEventListener('click', lukk);
+  function requestClose() {
+    if (closing) return;
+    closing = true;
+    history.back();
+  }
 
-  // Esc lukker, Tab holdes inne i dialogen så lang tid den er åpen.
-  document.addEventListener('keydown', (e) => {
+  close.addEventListener('click', requestClose);
+  window.addEventListener('popstate', sync);
+  sync();
+
+  document.addEventListener('keydown', event => {
     if (root.hidden) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      lukk();
-      return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      requestClose();
     }
-    if (e.key !== 'Tab') return;
-    const felt = fokuserbare();
-    if (felt.length === 0) return;
-    const forste = felt[0];
-    const siste = felt[felt.length - 1];
-    if (e.shiftKey && document.activeElement === forste) {
-      e.preventDefault();
-      siste.focus();
-    } else if (!e.shiftKey && document.activeElement === siste) {
-      e.preventDefault();
-      forste.focus();
+    if (event.key !== 'Tab') return;
+    const focusable = [...dialog.querySelectorAll('button, [href], [tabindex], summary')]
+      .filter(el => !el.disabled && el.tabIndex !== -1 && el.getClientRects().length);
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
     }
   });
 })();
 
-// Modul 10: Spillerduellen (/spillere). Tilstanden bor i selve checkbox-noden,
-// som flyttes MED raden når tabellen sorteres — aldri en radindeks.
-(function () {
-  'use strict';
-
-  const table = document.getElementById('players-table');
-  const seksjon = document.getElementById('duell');
-  if (!table || !seksjon) return;
-
-  const teller = document.getElementById('duell-teller');
-  const start = document.getElementById('duell-start');
-  const tom = document.getElementById('duell-tom');
-
-  function alle() {
-    return [...table.tBodies[0].querySelectorAll('.duell-velg')];
-  }
-
-  function valgte() {
-    return [...table.tBodies[0].querySelectorAll('.duell-velg:checked')];
-  }
-
-  function oppdater() {
-    const antall = valgte().length;
-    const s = duelStatus(antall);
-    teller.textContent = s.tekst;
-    start.disabled = !s.enabled;
-    duellLaas(alle(), antall);
-  }
-
-  table.addEventListener('change', (e) => {
-    const boks = e.target.closest && e.target.closest('.duell-velg');
-    if (!boks) return;
-    // Tredje hake avvises — duellen er alltid to spillere.
-    if (boks.checked && valgte().length > 2) boks.checked = false;
-    oppdater();
-  });
-
-  start.addEventListener('click', () => {
-    const rader = valgte().map((b) => b.closest('tr'));
-    if (rader.length !== 2) return;
-    // Dataene kopieres ut nå, så duellen består om radene filtreres bort etterpå.
-    const a = duelData(rader[0].dataset);
-    const b = duelData(rader[1].dataset);
-    seksjon.innerHTML = duelHtml(a, b, duelWinners(a, b), shirtHtmlFor(a.teamId), shirtHtmlFor(b.teamId));
-    seksjon.hidden = false;
-    seksjon.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-
-  tom.addEventListener('click', () => {
-    valgte().forEach((b) => { b.checked = false; });
-    seksjon.hidden = true;
-    seksjon.innerHTML = '';
-    oppdater();
-  });
-
-  // Filtreres en valgt rad bort, skal haken forsvinne med den (Modul 2b
-  // varsler etter hver kjøring).
-  window.duellRyddSkjulte = function () {
-    let endret = false;
-    for (const boks of valgte()) {
-      const rad = boks.closest('tr');
-      if (rad && rad.hidden) { boks.checked = false; endret = true; }
-    }
-    if (endret) oppdater();
-  };
-
-  oppdater();
-})();
 
 // Terskelvelgeren paa /spillere: hvilke differensialtabeller som skal ligge
 // skjult. Ren funksjon, saa regelen kan testes uten DOM.
@@ -1394,8 +2000,8 @@ function bpsRaceHtml(match) {
         return (
           '<li class="bps-row' + (r.mine ? ' bps-mine' : '') + '">' +
           '<span class="bps-name">' + escapeHtml(r.name) + ' <span class="bps-team">' + escapeHtml(r.teamShort) + '</span></span>' +
-          '<span class="bps-bps">' + Number(r.bps) + '</span>' +
-          '<span class="bps-bonus' + (r.bonus > 0 ? ' accent' : '') + '">' + (r.bonus > 0 ? '+' + r.bonus : '–') + '</span>' +
+          '<span class="bps-bps">' + display.number(r.bps) + '</span>' +
+          '<span class="bps-bonus' + (r.bonus > 0 ? ' accent' : '') + '">' + (r.bonus > 0 ? display.signed(r.bonus) : display.number(r.bonus)) + '</span>' +
           '</li>'
         );
       })
@@ -1438,52 +2044,6 @@ function terskelSynlighet(valgt, terskler = [5, 10, 15]) {
     const skjult = terskelSynlighet(input.value, terskler);
     for (const boks of bokser) boks.hidden = skjult[Number(boks.dataset.terskel)];
   });
-})();
-
-// Modul 12: fanene paa /spillere. Seksjonene er server-rendret; fanen bytter
-// bare hidden. Filterskjemaet hoerer til tabellen og foelger den fanen.
-(function () {
-  'use strict';
-
-  const rad = document.querySelector('.fane-rad');
-  if (!rad) return;
-
-  const knapper = Array.from(rad.querySelectorAll('[data-fane]'));
-  if (knapper.length === 0) return;
-
-  const filtre = document.getElementById('player-filters');
-
-  function vis(navn, flyttFokus) {
-    for (const knapp of knapper) {
-      const aktiv = knapp.dataset.fane === navn;
-      knapp.setAttribute('aria-selected', aktiv ? 'true' : 'false');
-      knapp.tabIndex = aktiv ? 0 : -1;
-      const panel = document.getElementById(knapp.dataset.fane);
-      if (panel) panel.hidden = !aktiv;
-      if (aktiv && flyttFokus) knapp.focus();
-    }
-    if (filtre) filtre.hidden = navn !== 'tabell';
-    history.replaceState(null, '', '#' + navn);
-  }
-
-  rad.addEventListener('click', (e) => {
-    const knapp = e.target.closest('[data-fane]');
-    if (knapp) vis(knapp.dataset.fane, false);
-  });
-
-  rad.addEventListener('keydown', (e) => {
-    let steg = 0;
-    if (e.key === 'ArrowRight') steg = 1;
-    if (e.key === 'ArrowLeft') steg = -1;
-    if (steg === 0) return;
-    e.preventDefault();
-    const i = knapper.findIndex((k) => k.getAttribute('aria-selected') === 'true');
-    vis(knapper[(i + steg + knapper.length) % knapper.length].dataset.fane, true);
-  });
-
-  // Dyplenke: /spillere#differensialer aapner riktig fane ved last.
-  const fraHash = decodeURIComponent(location.hash.slice(1));
-  if (knapper.some((k) => k.dataset.fane === fraHash)) vis(fraHash, false);
 })();
 
 // Modul 13: PWA — registrer service workeren (v1.12.0). ?v er asset-hashen fra

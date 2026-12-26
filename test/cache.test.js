@@ -2,6 +2,20 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { getOrFetch, clear, _setNow, _flush, ageOf } from '../src/services/cache.js';
 
+test('Et tikk venter på delt fornyelse mens nettsiden får utløpt verdi med en gang', async () => {
+  let resolve, calls = 0;
+  const load = () => {
+    calls++;
+    return new Promise(done => { resolve = done; });
+  };
+  await getOrFetch('tick', async () => 1, { ttl: 0 });
+  assert.equal(await getOrFetch('tick', load, { ttl: 1000 }), 1);
+  const job = getOrFetch('tick', load, { ttl: 1000, fresh: true });
+  resolve(2);
+  assert.equal(await job, 2);
+  assert.equal(calls, 1);
+});
+
 let clock;
 beforeEach(() => {
   clear();

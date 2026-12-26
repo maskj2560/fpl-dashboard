@@ -1,9 +1,8 @@
 // Timer-styrt oppfrisking av AI-tekstene (v1.3.4). Sidevisninger leser bare
-// cachen, så det er denne som holder den varm — inkludert rett etter en
-// deploy, der AI-cachen alltid er tom fordi den bor i minnet.
+// cachen. Tidligere tekst kan gjenbrukes etter omstart ved likt grunnlag.
 // Sender aldri noe til Discord: auto-briefen i notify.js er sin egen sak
 // (den deler cacheKey med /brief og varmer cachen gratis).
-import { getBootstrap } from './fplClient.js';
+import { getBootstrap, withFreshSources } from './fplClient.js';
 import { nextEvent } from './analysis.js';
 import * as ai from './ai.js';
 import { assembleBrief, generateAiBrief, briefCacheKey } from './brief.js';
@@ -61,6 +60,10 @@ function briefDue({ nowMs, briefGeneratedAt, deadlineTime, hasUpcoming }) {
 
 /** Én runde med oppfrisking. Kaster aldri — en feil skal ikke velte timeren. */
 export async function _tick() {
+  return withFreshSources(refresh);
+}
+
+async function refresh() {
   let upcoming = null;
   try {
     const { events } = await getBootstrap();
@@ -81,7 +84,7 @@ export async function _tick() {
 
   if (decision.brief) {
     try {
-      await generateAiBrief(await assembleBrief());
+      await generateAiBrief(await assembleBrief(now()));
     } catch (err) {
       console.error('AI-oppfrisking av briefen feilet:', err.message);
     }

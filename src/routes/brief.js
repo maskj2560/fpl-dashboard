@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import config from '../config.js';
+import { dataContext } from '../services/fplClient.js';
 import { assembleBrief, getCachedAiBrief } from '../services/brief.js';
 import { assembleDeadlineCheck } from '../services/deadline.js';
 import { CHIP_LABELS } from '../services/chips.js';
@@ -11,9 +13,11 @@ const router = Router();
 // eget flagg: uten team-id skal kortet være borte, ved feil skal det si fra.
 async function softDeadlineCheck() {
   try {
-    return { check: await assembleDeadlineCheck(), failed: false };
-  } catch (err) {
-    console.error('Lagsjekk på /brief feilet:', err.message);
+    const check = await assembleDeadlineCheck();
+    const failed = !check && dataContext().sources.some(s => s.family === 'picks' && s.error && s.error !== '404');
+    return { check, failed };
+  } catch {
+    console.error('Lagsjekk på /brief feilet');
     return { check: null, failed: true };
   }
 }
@@ -26,6 +30,7 @@ router.get('/', async (req, res, next) => {
     // fallbacken), og refresh.js genererer den på neste tikk.
     res.renderPage('brief', {
       title: 'Rundebrief',
+      hasTeamId: config.hasTeamId,
       brief,
       aiBrief: getCachedAiBrief(brief),
       deadlineCheck: lagsjekk.check,

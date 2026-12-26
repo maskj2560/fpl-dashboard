@@ -1,0 +1,32 @@
+<% const form = metric === 'form'; %>
+<div>
+  <h3><%= heading %></h3>
+  <p class="hint"><%= explanation %></p>
+  <% if (!rows.length) { %>
+    <p><%= form ? 'Ingen positive formtall er registrert.' : 'Ingen overganger er registrert.' %></p>
+  <% } else { %>
+    <div class="table-scroll">
+      <table class="data trend"><caption class="sr-only"><%= heading %></caption>
+        <thead>
+          <tr>
+            <th scope="col">Spiller</th>
+            <th scope="col" class="num"><%= form ? 'Form' : 'Pris (£ mill.)' %></th>
+            <th scope="col" class="num"><%= form ? 'Poeng' : metric === 'transfers_in_event' ? 'Kjøp' : 'Salg' %></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% for (const p of rows) { %>
+            <tr>
+              <th scope="row">
+                <a href="/spillere?sok=<%= encodeURIComponent(p.web_name) %>"><%= p.web_name %></a>
+                <span class="dim"><%- include('club-badge', {team: teamsById.get(p.team)}) %> <%= POSITIONS_SHORT[p.element_type] %></span>
+              </th>
+              <td class="num"><%= form ? display.one(p.form) : display.price(p.now_cost) %></td>
+              <td class="num"><%= display.number(form ? p.total_points : p[metric]) %></td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>

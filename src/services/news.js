@@ -19,7 +19,8 @@ async function fetchFeed(url) {
   });
   if (!res.ok) throw new Error(`Feed ${url} svarte ${res.status}`);
   const xml = parser.parse(await res.text());
-  return parseFeedItems(xml?.rss?.channel, url);
+  if (!xml?.rss?.channel || typeof xml.rss.channel !== 'object') throw new Error('Ugyldig RSS');
+  return parseFeedItems(xml.rss.channel, new URL(url).hostname);
 }
 
 /**
@@ -42,20 +43,28 @@ export function parseFeedItems(channel, url) {
   });
 }
 
-export function getNewsItems() {
+export async function getNewsItems({ fresh = false } = {}) {
   const feeds = config.newsFeeds.length ? config.newsFeeds : DEFAULT_FEEDS;
-  return getOrFetch(
+  const source = {};
+  const items = await getOrFetch(
     'news-items',
     async () => {
       const results = await Promise.allSettled(feeds.map(fetchFeed));
+      if (results.every(r => r.status === 'rejected')) throw new Error('Ingen tilgjengelige nyhetskilder');
       const sorted = results
         .filter((r) => r.status === 'fulfilled')
         .flatMap((r) => r.value)
         .sort((a, b) => new Date(b.published ?? 0) - new Date(a.published ?? 0));
-      return dedupeNewsItems(sorted).slice(0, 25);
+      const items = dedupeNewsItems(sorted.filter(i => /^https?:\/\//i.test(i.link))).slice(0, 25);
+      Object.defineProperty(items, 'coverage', { value: {
+        observed: results.filter(r => r.status === 'fulfilled').length, expected: feeds.length,
+      } });
+      return items;
     },
-    { ttl: 15 * MIN },
-  );
+    { ttl: 15 * MIN, fresh, observe: metadata => Object.assign(source, metadata) },
+  ).catch(() => []);
+  const observed = source.error ? 0 : items.coverage?.observed ?? 0;
+  return Object.defineProperty([...items], 'coverage', { value: { ...source, observed, expected: feeds.length } });
 }
 
 export function buildNewsPrompt(items) {
@@ -77,7 +86,7 @@ export function nextSummaryUpdateAt(generatedAt) {
 }
 
 const newsSummaryRequest = (items) => ({
-  cacheKey: NEWS_CACHE_KEY,
+  cacheKey: NEWS_CACHE_KEY, basis: ai.fingerprint(items.slice(0,15)),
   minIntervalMs: 30 * MIN,
   system: 'Du er en norsk Fantasy Premier League-ekspert. Svar kort og presist.',
   prompt: buildNewsPrompt(items),
@@ -92,16 +101,16 @@ const newsSummaryRequest = (items) => ({
  */
 export async function getNews() {
   const items = await getNewsItems();
-  const summary = items.length > 0 ? ai.getCached(NEWS_CACHE_KEY) : null;
+  const summary = items.length > 0 ? ai.getCached(NEWS_CACHE_KEY, ai.fingerprint(items.slice(0,15))) : null;
   const points = filterSummaryPoints(summaryPoints(summary), items);
-  return { items, summary, points };
+  return { items, summary, points, feedCoverage: items.coverage };
 }
 
 /** Genererer nyhetsoppsummeringen. Kalles kun av refresh.js. */
 export async function refreshNewsSummary() {
   if (!ai.isEnabled()) return null;
-  const items = await getNewsItems();
-  if (items.length === 0) return null;
+  const items = await getNewsItems({ fresh: true });
+  if (items.length === 0 || items.coverage.stale) return null;
   return ai.generate(newsSummaryRequest(items));
 }
 
